@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Glow Squid — All Users v27</string>
+  <key>CFBundleExecutable</key>
+  <string>GlowSquidAllUsersV27</string>
+  <key>CFBundleIdentifier</key>
+  <string>local.glowsquid.golden-gate.v27.screensaver</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Glow Squid — All Users v27</string>
+  <key>CFBundleIconFile</key>
+  <string>GlowSquid.icns</string>
+  <key>CFBundlePackageType</key>
+  <string>BNDL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>27.0</string>
+  <key>CFBundleVersion</key>
+  <string>27</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSPrincipalClass</key>
+  <string>GoldenGateGlowSquidViewV27</string>
+</dict>
+</plist>

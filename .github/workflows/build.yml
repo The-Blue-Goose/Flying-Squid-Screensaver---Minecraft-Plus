@@ -1,0 +1,25 @@
+name: Build Universal macOS screen saver
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build Universal 2 screen saver and installer
+        run: ./Scripts/build.sh
+
+      - name: Verify bundle and installer
+        run: ./Scripts/verify.sh
+
+      - name: Upload unsigned development artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: flying-squid-universal-development-build
+          path: dist/
