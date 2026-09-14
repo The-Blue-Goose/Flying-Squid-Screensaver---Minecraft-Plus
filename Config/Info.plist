@@ -5,7 +5,7 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Glow Squid — All Users v28</string>
+  <string>Glow Squids</string>
   <key>CFBundleExecutable</key>
   <string>GlowSquidAllUsersV28</string>
   <key>CFBundleIdentifier</key>
@@ -13,15 +13,15 @@
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Glow Squid — All Users v28</string>
+  <string>Glow Squids</string>
   <key>CFBundleIconFile</key>
   <string>GlowSquid.icns</string>
   <key>CFBundlePackageType</key>
   <string>BNDL</string>
   <key>CFBundleShortVersionString</key>
-  <string>28.1</string>
+  <string>28.2</string>
   <key>CFBundleVersion</key>
-  <string>28.1</string>
+  <string>28.2</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSPrincipalClass</key>

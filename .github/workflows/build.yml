@@ -1,4 +1,4 @@
-name: Build Universal macOS screen saver
+name: Build Glow Squids
 
 on:
   push:
@@ -21,5 +21,5 @@ jobs:
       - name: Upload unsigned development artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: flying-squid-universal-development-build
+          name: glow-squids-universal-development-build
           path: dist/

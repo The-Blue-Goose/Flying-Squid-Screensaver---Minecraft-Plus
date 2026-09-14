@@ -2,9 +2,9 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SAVER_PATH="$PROJECT_ROOT/build/Glow Squid - All Users v28.saver"
+SAVER_PATH="$PROJECT_ROOT/build/Glow Squids.saver"
 EXECUTABLE_PATH="$SAVER_PATH/Contents/MacOS/GlowSquidAllUsersV28"
-PACKAGE_PATH="$PROJECT_ROOT/dist/Install Glow Squid for All Users v28.1 Universal.pkg"
+PACKAGE_PATH="$PROJECT_ROOT/dist/Glow Squids.pkg"
 
 [[ -d "$SAVER_PATH" ]]
 [[ -f "$PACKAGE_PATH" ]]

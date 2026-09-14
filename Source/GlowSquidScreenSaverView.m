@@ -342,14 +342,14 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     self.settingsSheet.contentViewController = self.settingsViewController;
     self.settingsSheet.delegate = self;
     self.settingsSheet.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    self.settingsSheet.title = @"Flying Squid Settings";
+    self.settingsSheet.title = @"Glow Squids";
     self.settingsSheet.styleMask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
     self.settingsSheet.releasedWhenClosed = NO;
     self.settingsSheet.level = NSFloatingWindowLevel;
     [self.settingsSheet setContentSize:NSMakeSize(900, 680)];
     [self.settingsSheet center];
 
-    NSTextField *brandTitle = [NSTextField labelWithString:@"Flying Squid"];
+    NSTextField *brandTitle = [NSTextField labelWithString:@"Glow Squids"];
     brandTitle.frame = NSMakeRect(26, 630, 390, 30);
     brandTitle.font = [NSFont boldSystemFontOfSize:21.0];
     [content addSubview:brandTitle];
@@ -602,6 +602,13 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     restore.frame = NSMakeRect(22, 17, 154, 32);
     restore.toolTip = @"Load the original recommended values into this sheet";
     [content addSubview:restore];
+
+    NSString *version = [[NSBundle bundleForClass:self.class] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSTextField *versionLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"Version %@", version ?: @"—"]];
+    versionLabel.frame = NSMakeRect(192, 23, 180, 18);
+    versionLabel.font = [NSFont systemFontOfSize:11.0];
+    versionLabel.textColor = NSColor.secondaryLabelColor;
+    [content addSubview:versionLabel];
 
     NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelSettings:)];
     cancel.frame = NSMakeRect(704, 17, 82, 32);

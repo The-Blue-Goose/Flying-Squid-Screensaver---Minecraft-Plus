@@ -1,8 +1,8 @@
-# Flying Squid Screensaver for macOS
+# Glow Squids
 
 ![Flying glow squids on a black background](docs/images/screensaver-preview.png)
 
-Flying Squid is a native macOS recreation of the glow-squid screensaver from
+Glow Squids is a native macOS recreation of the glow-squid screensaver from
 [Minecraft Plus!](https://plus.minecraft.net/). It is inspired by the classic
 Flying Toasters screensaver from [After Dark](https://en.wikipedia.org/wiki/After_Dark_(software)).
 
@@ -61,7 +61,7 @@ from the same Objective-C source.
    [Releases page](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest).
 2. Open the package and complete the installation.
 3. Open **System Settings → Wallpaper → Screen Saver**.
-4. Select **Glow Squid — All Users** under the custom/other screen savers.
+4. Select **Glow Squids** under the custom/other screen savers.
 5. Open **Options** to customize movement, population, size, speed, and rare
    squid encounters.
 
@@ -115,18 +115,19 @@ cd Flying-Squid-Screensaver---Minecraft-Plus
 
 The build script produces:
 
-- `build/Glow Squid - All Users v28.saver`
-- `dist/Install Glow Squid for All Users v28.1 Universal.pkg`
-- `dist/Glow Squid - All Users v28.1 Universal Backup.zip`
+- `build/Glow Squids.saver`
+- `dist/Glow Squids.pkg` (all-users installer)
+- `dist/Glow Squids.zip` (standalone bundle)
 
-Version 28.1 updates the existing v28 bundle and retains its saved preferences.
-It smooths live-preview adjustments, synchronizes rarity fields with their
-steppers, and stops the preview when the settings window closes.
+The version appears near the bottom edge of the Options window. Version 28.2
+uses the name Glow Squids throughout and retains the v28 preference identifier.
+If an older version-named bundle remains installed, remove that older bundle
+from `/Library/Screen Savers` to avoid duplicate entries.
 
 Confirm the Universal 2 architectures with:
 
 ```bash
-lipo -archs "build/Glow Squid - All Users v28.saver/Contents/MacOS/GlowSquidAllUsersV28"
+lipo -archs "build/Glow Squids.saver/Contents/MacOS/GlowSquidAllUsersV28"
 ```
 
 The expected result is `x86_64 arm64`.
@@ -146,7 +147,7 @@ Keychain profile:
 
 ```bash
 NOTARY_KEYCHAIN_PROFILE="your-profile" \
-./Scripts/notarize.sh "dist/Install Glow Squid for All Users v28.1 Universal.pkg"
+./Scripts/notarize.sh "dist/Glow Squids.pkg"
 ```
 
 Apple's current process is documented in
