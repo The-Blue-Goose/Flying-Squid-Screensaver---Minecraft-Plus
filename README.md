@@ -24,6 +24,8 @@ Silicon (`arm64`) and Intel (`x86_64`) Macs.
 
 - Native Cocoa and ScreenSaver framework implementation; no browser, WebKit,
   WebAssembly, network connection, or Windows compatibility layer is required.
+- Clean two-column Options sheet with a live preview driven by the actual
+  screen-saver renderer; pending changes remain unsaved until you click Save.
 - Universal 2 executable for Apple Silicon and 64-bit Intel Macs.
 - Black background with depth-layered glow squids; larger foreground squids
   are always drawn in front of smaller background squids.
@@ -113,14 +115,14 @@ cd Flying-Squid-Screensaver---Minecraft-Plus
 
 The build script produces:
 
-- `build/Glow Squid - All Users v27.saver`
-- `dist/Install Glow Squid for All Users v27 Universal.pkg`
-- `dist/Glow Squid - All Users v27 Universal Backup.zip`
+- `build/Glow Squid - All Users v28.saver`
+- `dist/Install Glow Squid for All Users v28 Universal.pkg`
+- `dist/Glow Squid - All Users v28 Universal Backup.zip`
 
 Confirm the Universal 2 architectures with:
 
 ```bash
-lipo -archs "build/Glow Squid - All Users v27.saver/Contents/MacOS/GlowSquidAllUsersV27"
+lipo -archs "build/Glow Squid - All Users v28.saver/Contents/MacOS/GlowSquidAllUsersV28"
 ```
 
 The expected result is `x86_64 arm64`.
@@ -140,7 +142,7 @@ Keychain profile:
 
 ```bash
 NOTARY_KEYCHAIN_PROFILE="your-profile" \
-./Scripts/notarize.sh "dist/Install Glow Squid for All Users v27 Universal.pkg"
+./Scripts/notarize.sh "dist/Install Glow Squid for All Users v28 Universal.pkg"
 ```
 
 Apple's current process is documented in

@@ -4,8 +4,8 @@ set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_ROOT="$PROJECT_ROOT/build"
 DIST_ROOT="$PROJECT_ROOT/dist"
-SAVER_NAME="Glow Squid - All Users v27.saver"
-EXECUTABLE_NAME="GlowSquidAllUsersV27"
+SAVER_NAME="Glow Squid - All Users v28.saver"
+EXECUTABLE_NAME="GlowSquidAllUsersV28"
 SAVER_PATH="$BUILD_ROOT/$SAVER_NAME"
 
 mkdir -p "$BUILD_ROOT" "$DIST_ROOT"
@@ -51,20 +51,20 @@ STAGING_ROOT="$(mktemp -d /tmp/flying-squid-package.XXXXXX)"
 trap 'rm -rf "$STAGING_ROOT"' EXIT
 ditto "$SAVER_PATH" "$STAGING_ROOT/$SAVER_NAME"
 
-PACKAGE_PATH="$DIST_ROOT/Install Glow Squid for All Users v27 Universal.pkg"
+PACKAGE_PATH="$DIST_ROOT/Install Glow Squid for All Users v28 Universal.pkg"
 PACKAGE_ARGS=(
   --root "$STAGING_ROOT"
   --component-plist "$PROJECT_ROOT/Config/component.plist"
   --install-location "/Library/Screen Savers"
-  --identifier "local.glowsquid.golden-gate.v27.installer"
-  --version "27.0"
+  --identifier "local.glowsquid.golden-gate.v28.installer"
+  --version "28.0"
 )
 if [[ -n "${INSTALLER_SIGNING_IDENTITY:-}" ]]; then
   PACKAGE_ARGS+=(--sign "$INSTALLER_SIGNING_IDENTITY")
 fi
 pkgbuild "${PACKAGE_ARGS[@]}" "$PACKAGE_PATH"
 
-BACKUP_PATH="$DIST_ROOT/Glow Squid - All Users v27 Universal Backup.zip"
+BACKUP_PATH="$DIST_ROOT/Glow Squid - All Users v28 Universal Backup.zip"
 ditto -c -k --sequesterRsrc --keepParent "$SAVER_PATH" "$BACKUP_PATH"
 
 printf 'Built %s\n' "$SAVER_PATH"

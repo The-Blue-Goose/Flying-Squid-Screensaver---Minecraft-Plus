@@ -67,7 +67,7 @@ int main(int argc, const char *argv[]) {
             || fabs(speedPercent - 70.0) > 0.01 || regularSquidChanceDenominator != 250
             || rainbowSquidChanceDenominator != 1000000 || rainbowEnabled
             || !angleEnabled || invertHorizontal || invertVertical) {
-            fprintf(stderr, "v27 defaults do not match the requested settings\n");
+            fprintf(stderr, "v28 defaults do not match the requested settings\n");
             return 6;
         }
         // Keep the statistical depth audit deterministic; the forced-rainbow

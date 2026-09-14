@@ -25,7 +25,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     GlowSquidMotionStyleOriginal = 1,
 };
 
-@interface GoldenGateGlowSquidViewV27 : ScreenSaverView
+@interface GoldenGateGlowSquidViewV28 : ScreenSaverView
 @property(nonatomic, strong) NSImage *atlas;
 @property(nonatomic, strong) NSImage *rainbowAtlas;
 @property(nonatomic, strong) NSMutableArray<GlowSquidParticle *> *squids;
@@ -43,6 +43,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 @property(nonatomic) BOOL invertVertical;
 @property(nonatomic, strong) NSWindow *settingsSheet;
 @property(nonatomic, strong) NSViewController *settingsViewController;
+@property(nonatomic, strong) ScreenSaverView *settingsPreview;
 @property(nonatomic, strong) NSButton *smoothMotionButton;
 @property(nonatomic, strong) NSButton *originalMotionButton;
 @property(nonatomic, strong) NSButton *angleButton;
@@ -61,7 +62,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 @property(nonatomic, strong) NSButton *rainbowEnableButton;
 @end
 
-@implementation GoldenGateGlowSquidViewV27
+@implementation GoldenGateGlowSquidViewV28
 
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)isPreview {
     self = [super initWithFrame:frame isPreview:isPreview];
@@ -324,83 +325,119 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (NSWindow *)configureSheet {
     if (self.settingsSheet) {
-        [self updateMotionButtons:self.motionStyle];
-        self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-        self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
-        self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
-        self.countSlider.integerValue = self.baseSquidCount;
-        self.countValueLabel.integerValue = self.baseSquidCount;
-        self.sizeSlider.doubleValue = self.maximumSquidSizePercent;
-        [self updateSizeValueLabel:self.maximumSquidSizePercent];
-        self.speedSlider.doubleValue = self.speedPercent;
-        [self updateSpeedValueLabel:self.speedPercent];
-        self.chanceField.integerValue = self.regularSquidChanceDenominator;
-        self.chanceStepper.integerValue = self.regularSquidChanceDenominator;
-        self.rainbowChanceField.integerValue = self.rainbowSquidChanceDenominator;
-        self.rainbowChanceStepper.integerValue = self.rainbowSquidChanceDenominator;
-        self.rainbowEnableButton.state = self.rainbowEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-        [self updateRainbowControls];
+        [self loadSettingsControlsFromSavedValues];
+        [self.settingsPreview startAnimation];
         return self.settingsSheet;
     }
 
-    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 460, 780)];
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 900, 680)];
+    content.wantsLayer = YES;
+    content.layer.backgroundColor = [NSColor colorWithWhite:0.145 alpha:1.0].CGColor;
     self.settingsViewController = [[NSViewController alloc] init];
     self.settingsViewController.view = content;
-    self.settingsSheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 460, 780)
+    self.settingsSheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 900, 680)
                                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];
     self.settingsSheet.contentViewController = self.settingsViewController;
-    self.settingsSheet.title = @"Glow Squid Settings";
+    self.settingsSheet.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.settingsSheet.title = @"Flying Squid Settings";
     self.settingsSheet.styleMask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
     self.settingsSheet.releasedWhenClosed = NO;
     self.settingsSheet.level = NSFloatingWindowLevel;
-    [self.settingsSheet setContentSize:NSMakeSize(460, 780)];
+    [self.settingsSheet setContentSize:NSMakeSize(900, 680)];
     [self.settingsSheet center];
 
+    NSTextField *brandTitle = [NSTextField labelWithString:@"Flying Squid"];
+    brandTitle.frame = NSMakeRect(26, 630, 390, 30);
+    brandTitle.font = [NSFont boldSystemFontOfSize:21.0];
+    [content addSubview:brandTitle];
+
+    NSTextField *brandSubtitle = [NSTextField labelWithString:@"Classic Minecraft Plus! motion, rebuilt for macOS."];
+    brandSubtitle.frame = NSMakeRect(26, 606, 390, 20);
+    brandSubtitle.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
+    brandSubtitle.textColor = NSColor.secondaryLabelColor;
+    [content addSubview:brandSubtitle];
+
+    NSView *previewFrame = [[NSView alloc] initWithFrame:NSMakeRect(26, 373, 390, 219)];
+    previewFrame.wantsLayer = YES;
+    previewFrame.layer.backgroundColor = NSColor.blackColor.CGColor;
+    previewFrame.layer.borderColor = NSColor.separatorColor.CGColor;
+    previewFrame.layer.borderWidth = 1.0;
+    previewFrame.layer.cornerRadius = 3.0;
+    previewFrame.layer.masksToBounds = YES;
+    [content addSubview:previewFrame];
+
+    GoldenGateGlowSquidViewV28 *preview = [[GoldenGateGlowSquidViewV28 alloc]
+        initWithFrame:NSMakeRect(1, 1, 388, 217) isPreview:YES];
+    preview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [previewFrame addSubview:preview];
+    self.settingsPreview = preview;
+    [preview startAnimation];
+
+    NSTextField *previewCaption = [NSTextField labelWithString:@"Live preview  •  changes apply when saved"];
+    previewCaption.frame = NSMakeRect(26, 346, 390, 20);
+    previewCaption.font = [NSFont systemFontOfSize:11.0];
+    previewCaption.textColor = NSColor.secondaryLabelColor;
+    [content addSubview:previewCaption];
+
     NSTextField *motionTitle = [NSTextField labelWithString:@"Movement"];
-    motionTitle.frame = NSMakeRect(28, 730, 400, 24);
-    motionTitle.font = [NSFont boldSystemFontOfSize:15.0];
-    [self.settingsSheet.contentView addSubview:motionTitle];
+    motionTitle.frame = NSMakeRect(26, 309, 390, 24);
+    motionTitle.font = [NSFont boldSystemFontOfSize:14.0];
+    [content addSubview:motionTitle];
 
     self.smoothMotionButton = [NSButton radioButtonWithTitle:@"Smooth" target:self action:@selector(motionButtonChanged:)];
     self.smoothMotionButton.tag = GlowSquidMotionStyleSmooth;
-    self.smoothMotionButton.frame = NSMakeRect(28, 692, 120, 28);
-    [self.settingsSheet.contentView addSubview:self.smoothMotionButton];
+    self.smoothMotionButton.frame = NSMakeRect(26, 276, 116, 28);
+    [content addSubview:self.smoothMotionButton];
 
     self.originalMotionButton = [NSButton radioButtonWithTitle:@"Original" target:self action:@selector(motionButtonChanged:)];
     self.originalMotionButton.tag = GlowSquidMotionStyleOriginal;
-    self.originalMotionButton.frame = NSMakeRect(164, 692, 120, 28);
-    [self.settingsSheet.contentView addSubview:self.originalMotionButton];
+    self.originalMotionButton.frame = NSMakeRect(156, 276, 116, 28);
+    [content addSubview:self.originalMotionButton];
     [self updateMotionButtons:self.motionStyle];
 
-    NSTextField *motionHint = [NSTextField labelWithString:@"Original pauses during the animation, then makes a quick swim stroke."];
-    motionHint.frame = NSMakeRect(28, 663, 404, 20);
+    NSTextField *motionHint = [NSTextField labelWithString:@"Original pauses while animating, then makes a quick swim stroke."];
+    motionHint.frame = NSMakeRect(26, 253, 390, 20);
     motionHint.textColor = NSColor.secondaryLabelColor;
     motionHint.font = [NSFont systemFontOfSize:11.0];
-    [self.settingsSheet.contentView addSubview:motionHint];
+    [content addSubview:motionHint];
 
-    self.angleButton = [NSButton checkboxWithTitle:@"Move diagonally down-left" target:nil action:nil];
-    self.angleButton.frame = NSMakeRect(28, 623, 260, 28);
+    NSTextField *directionTitle = [NSTextField labelWithString:@"Direction"];
+    directionTitle.frame = NSMakeRect(26, 213, 390, 24);
+    directionTitle.font = [NSFont boldSystemFontOfSize:14.0];
+    [content addSubview:directionTitle];
+
+    self.angleButton = [NSButton checkboxWithTitle:@"Move diagonally down-left" target:self action:@selector(settingsControlChanged:)];
+    self.angleButton.frame = NSMakeRect(26, 180, 260, 28);
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-    [self.settingsSheet.contentView addSubview:self.angleButton];
+    [content addSubview:self.angleButton];
 
-    self.invertHorizontalButton = [NSButton checkboxWithTitle:@"Invert left/right" target:nil action:nil];
-    self.invertHorizontalButton.frame = NSMakeRect(28, 591, 170, 28);
+    self.invertHorizontalButton = [NSButton checkboxWithTitle:@"Invert left/right" target:self action:@selector(settingsControlChanged:)];
+    self.invertHorizontalButton.frame = NSMakeRect(26, 148, 170, 28);
     self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
-    [self.settingsSheet.contentView addSubview:self.invertHorizontalButton];
+    [content addSubview:self.invertHorizontalButton];
 
-    self.invertVerticalButton = [NSButton checkboxWithTitle:@"Invert up/down" target:nil action:nil];
-    self.invertVerticalButton.frame = NSMakeRect(218, 591, 170, 28);
+    self.invertVerticalButton = [NSButton checkboxWithTitle:@"Invert up/down" target:self action:@selector(settingsControlChanged:)];
+    self.invertVerticalButton.frame = NSMakeRect(215, 148, 170, 28);
     self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
-    [self.settingsSheet.contentView addSubview:self.invertVerticalButton];
+    [content addSubview:self.invertVerticalButton];
+
+    NSBox *divider = [[NSBox alloc] initWithFrame:NSMakeRect(432, 70, 1, 590)];
+    divider.boxType = NSBoxSeparator;
+    [content addSubview:divider];
+
+    NSTextField *appearanceTitle = [NSTextField labelWithString:@"Appearance & Motion"];
+    appearanceTitle.frame = NSMakeRect(458, 630, 416, 24);
+    appearanceTitle.font = [NSFont boldSystemFontOfSize:14.0];
+    [content addSubview:appearanceTitle];
 
     NSTextField *countTitle = [NSTextField labelWithString:@"Number of squids"];
-    countTitle.frame = NSMakeRect(28, 516, 320, 24);
-    countTitle.font = [NSFont boldSystemFontOfSize:15.0];
-    [self.settingsSheet.contentView addSubview:countTitle];
+    countTitle.frame = NSMakeRect(458, 594, 320, 22);
+    countTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
+    [content addSubview:countTitle];
 
-    self.countSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(28, 479, 346, 26)];
+    self.countSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 561, 352, 26)];
     self.countSlider.minValue = 4;
     self.countSlider.maxValue = 40;
     self.countSlider.integerValue = self.baseSquidCount;
@@ -408,160 +445,260 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     self.countSlider.target = self;
     self.countSlider.action = @selector(countSliderChanged:);
     self.countSlider.toolTip = @"Number of squids at 1920 by 1080";
-    [self.settingsSheet.contentView addSubview:self.countSlider];
+    [content addSubview:self.countSlider];
 
     self.countValueLabel = [NSTextField labelWithString:@""];
-    self.countValueLabel.frame = NSMakeRect(386, 481, 46, 22);
+    self.countValueLabel.frame = NSMakeRect(820, 563, 54, 22);
     self.countValueLabel.alignment = NSTextAlignmentRight;
     self.countValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
     self.countValueLabel.integerValue = self.baseSquidCount;
-    [self.settingsSheet.contentView addSubview:self.countValueLabel];
+    [content addSubview:self.countValueLabel];
 
     NSTextField *countHint = [NSTextField labelWithString:@"Default: 7. The count scales automatically for the display size."];
-    countHint.frame = NSMakeRect(28, 451, 404, 20);
+    countHint.frame = NSMakeRect(458, 538, 416, 18);
     countHint.textColor = NSColor.secondaryLabelColor;
     countHint.font = [NSFont systemFontOfSize:11.0];
-    [self.settingsSheet.contentView addSubview:countHint];
+    [content addSubview:countHint];
 
     NSTextField *sizeTitle = [NSTextField labelWithString:@"Maximum squid size"];
-    sizeTitle.frame = NSMakeRect(28, 406, 320, 24);
-    sizeTitle.font = [NSFont boldSystemFontOfSize:15.0];
-    [self.settingsSheet.contentView addSubview:sizeTitle];
+    sizeTitle.frame = NSMakeRect(458, 501, 320, 22);
+    sizeTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
+    [content addSubview:sizeTitle];
 
-    self.sizeSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(28, 369, 346, 26)];
+    self.sizeSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 468, 352, 26)];
     self.sizeSlider.minValue = 8.0;
     self.sizeSlider.maxValue = 18.0;
     self.sizeSlider.doubleValue = self.maximumSquidSizePercent;
     self.sizeSlider.continuous = YES;
     self.sizeSlider.target = self;
     self.sizeSlider.action = @selector(sizeSliderChanged:);
-    [self.settingsSheet.contentView addSubview:self.sizeSlider];
+    [content addSubview:self.sizeSlider];
 
     self.sizeValueLabel = [NSTextField labelWithString:@""];
-    self.sizeValueLabel.frame = NSMakeRect(378, 371, 54, 22);
+    self.sizeValueLabel.frame = NSMakeRect(812, 470, 62, 22);
     self.sizeValueLabel.alignment = NSTextAlignmentRight;
     self.sizeValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
     [self updateSizeValueLabel:self.maximumSquidSizePercent];
-    [self.settingsSheet.contentView addSubview:self.sizeValueLabel];
+    [content addSubview:self.sizeValueLabel];
 
     NSTextField *sizeHint = [NSTextField labelWithString:@"Default: 9.0%."];
-    sizeHint.frame = NSMakeRect(28, 341, 404, 20);
+    sizeHint.frame = NSMakeRect(458, 445, 416, 18);
     sizeHint.textColor = NSColor.secondaryLabelColor;
     sizeHint.font = [NSFont systemFontOfSize:11.0];
-    [self.settingsSheet.contentView addSubview:sizeHint];
+    [content addSubview:sizeHint];
 
     NSTextField *speedTitle = [NSTextField labelWithString:@"Speed"];
-    speedTitle.frame = NSMakeRect(28, 301, 320, 24);
-    speedTitle.font = [NSFont boldSystemFontOfSize:15.0];
-    [self.settingsSheet.contentView addSubview:speedTitle];
+    speedTitle.frame = NSMakeRect(458, 408, 320, 22);
+    speedTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
+    [content addSubview:speedTitle];
 
-    self.speedSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(28, 264, 346, 26)];
+    self.speedSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 375, 352, 26)];
     self.speedSlider.minValue = 40.0;
     self.speedSlider.maxValue = 160.0;
     self.speedSlider.doubleValue = self.speedPercent;
     self.speedSlider.continuous = YES;
     self.speedSlider.target = self;
     self.speedSlider.action = @selector(speedSliderChanged:);
-    [self.settingsSheet.contentView addSubview:self.speedSlider];
+    [content addSubview:self.speedSlider];
 
     self.speedValueLabel = [NSTextField labelWithString:@""];
-    self.speedValueLabel.frame = NSMakeRect(378, 266, 54, 22);
+    self.speedValueLabel.frame = NSMakeRect(812, 377, 62, 22);
     self.speedValueLabel.alignment = NSTextAlignmentRight;
     self.speedValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
     [self updateSpeedValueLabel:self.speedPercent];
-    [self.settingsSheet.contentView addSubview:self.speedValueLabel];
+    [content addSubview:self.speedValueLabel];
 
     NSTextField *speedHint = [NSTextField labelWithString:@"Default: 70%. Controls Original cadence and Smooth travel speed."];
-    speedHint.frame = NSMakeRect(28, 236, 404, 20);
+    speedHint.frame = NSMakeRect(458, 352, 416, 18);
     speedHint.textColor = NSColor.secondaryLabelColor;
     speedHint.font = [NSFont systemFontOfSize:11.0];
-    [self.settingsSheet.contentView addSubview:speedHint];
+    [content addSubview:speedHint];
+
+    NSBox *specialDivider = [[NSBox alloc] initWithFrame:NSMakeRect(458, 328, 416, 1)];
+    specialDivider.boxType = NSBoxSeparator;
+    [content addSubview:specialDivider];
+
+    NSTextField *specialTitle = [NSTextField labelWithString:@"Special Encounters"];
+    specialTitle.frame = NSMakeRect(458, 296, 416, 24);
+    specialTitle.font = [NSFont boldSystemFontOfSize:14.0];
+    [content addSubview:specialTitle];
 
     self.rainbowEnableButton = [NSButton checkboxWithTitle:@"Enable rainbow squid" target:self action:@selector(rainbowEnableChanged:)];
-    self.rainbowEnableButton.frame = NSMakeRect(28, 205, 250, 28);
-    self.rainbowEnableButton.font = [NSFont boldSystemFontOfSize:15.0];
+    self.rainbowEnableButton.frame = NSMakeRect(458, 263, 250, 28);
+    self.rainbowEnableButton.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     self.rainbowEnableButton.state = self.rainbowEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-    [self.settingsSheet.contentView addSubview:self.rainbowEnableButton];
+    [content addSubview:self.rainbowEnableButton];
 
     NSTextField *rainbowPrefix = [NSTextField labelWithString:@"Approximately 1 in"];
-    rainbowPrefix.frame = NSMakeRect(28, 170, 126, 24);
-    [self.settingsSheet.contentView addSubview:rainbowPrefix];
+    rainbowPrefix.frame = NSMakeRect(458, 230, 126, 24);
+    [content addSubview:rainbowPrefix];
 
-    self.rainbowChanceField = [[NSTextField alloc] initWithFrame:NSMakeRect(154, 168, 112, 26)];
+    self.rainbowChanceField = [[NSTextField alloc] initWithFrame:NSMakeRect(584, 228, 112, 26)];
     self.rainbowChanceField.integerValue = self.rainbowSquidChanceDenominator;
     self.rainbowChanceField.alignment = NSTextAlignmentRight;
-    [self.settingsSheet.contentView addSubview:self.rainbowChanceField];
+    self.rainbowChanceField.target = self;
+    self.rainbowChanceField.action = @selector(settingsControlChanged:);
+    [content addSubview:self.rainbowChanceField];
 
-    self.rainbowChanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(270, 168, 20, 26)];
+    self.rainbowChanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(701, 228, 20, 26)];
     self.rainbowChanceStepper.minValue = 1;
     self.rainbowChanceStepper.maxValue = 100000000;
     self.rainbowChanceStepper.increment = 100000;
     self.rainbowChanceStepper.integerValue = self.rainbowSquidChanceDenominator;
     self.rainbowChanceStepper.target = self;
     self.rainbowChanceStepper.action = @selector(rainbowStepperChanged:);
-    [self.settingsSheet.contentView addSubview:self.rainbowChanceStepper];
+    [content addSubview:self.rainbowChanceStepper];
 
     NSTextField *rainbowSuffix = [NSTextField labelWithString:@"passes is rainbow."];
-    rainbowSuffix.frame = NSMakeRect(298, 170, 134, 24);
-    [self.settingsSheet.contentView addSubview:rainbowSuffix];
+    rainbowSuffix.frame = NSMakeRect(729, 230, 145, 24);
+    [content addSubview:rainbowSuffix];
 
-    NSTextField *rainbowHint = [NSTextField labelWithString:@"Default: 1,000,000. Rainbow squids move at 55% speed."];
-    rainbowHint.frame = NSMakeRect(28, 140, 404, 20);
+    NSTextField *rainbowHint = [NSTextField labelWithString:@"Default: off, 1 in 1,000,000. Enabled previews show one rainbow squid."];
+    rainbowHint.frame = NSMakeRect(458, 204, 416, 18);
     rainbowHint.textColor = NSColor.secondaryLabelColor;
     rainbowHint.font = [NSFont systemFontOfSize:11.0];
-    [self.settingsSheet.contentView addSubview:rainbowHint];
+    [content addSubview:rainbowHint];
     [self updateRainbowControls];
 
     NSTextField *title = [NSTextField labelWithString:@"Chance of a regular squid"];
-    title.frame = NSMakeRect(28, 119, 400, 24);
-    title.font = [NSFont boldSystemFontOfSize:15.0];
-    [self.settingsSheet.contentView addSubview:title];
+    title.frame = NSMakeRect(458, 166, 416, 22);
+    title.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
+    [content addSubview:title];
 
     NSTextField *prefix = [NSTextField labelWithString:@"Approximately 1 in"];
-    prefix.frame = NSMakeRect(28, 80, 126, 24);
-    [self.settingsSheet.contentView addSubview:prefix];
+    prefix.frame = NSMakeRect(458, 133, 126, 24);
+    [content addSubview:prefix];
 
-    self.chanceField = [[NSTextField alloc] initWithFrame:NSMakeRect(154, 78, 92, 26)];
+    self.chanceField = [[NSTextField alloc] initWithFrame:NSMakeRect(584, 131, 92, 26)];
     self.chanceField.integerValue = self.regularSquidChanceDenominator;
     self.chanceField.alignment = NSTextAlignmentRight;
-    [self.settingsSheet.contentView addSubview:self.chanceField];
+    self.chanceField.target = self;
+    self.chanceField.action = @selector(settingsControlChanged:);
+    [content addSubview:self.chanceField];
 
-    self.chanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(250, 78, 20, 26)];
+    self.chanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(681, 131, 20, 26)];
     self.chanceStepper.minValue = 1;
     self.chanceStepper.maxValue = 1000000;
     self.chanceStepper.increment = 50;
     self.chanceStepper.integerValue = self.regularSquidChanceDenominator;
     self.chanceStepper.target = self;
     self.chanceStepper.action = @selector(stepperChanged:);
-    [self.settingsSheet.contentView addSubview:self.chanceStepper];
+    [content addSubview:self.chanceStepper];
 
     NSTextField *suffix = [NSTextField labelWithString:@"squid passes is regular."];
-    suffix.frame = NSMakeRect(278, 80, 160, 24);
-    [self.settingsSheet.contentView addSubview:suffix];
+    suffix.frame = NSMakeRect(709, 133, 165, 24);
+    [content addSubview:suffix];
 
     NSTextField *hint = [NSTextField labelWithString:@"Default: 250. Higher numbers make regular squids rarer."];
-    hint.frame = NSMakeRect(28, 50, 404, 20);
+    hint.frame = NSMakeRect(458, 107, 416, 18);
     hint.textColor = NSColor.secondaryLabelColor;
-    [self.settingsSheet.contentView addSubview:hint];
+    hint.font = [NSFont systemFontOfSize:11.0];
+    [content addSubview:hint];
+
+    NSButton *restore = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(restoreDefaults:)];
+    restore.frame = NSMakeRect(22, 17, 154, 32);
+    restore.toolTip = @"Load the original recommended values into this sheet";
+    [content addSubview:restore];
 
     NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelSettings:)];
-    cancel.frame = NSMakeRect(268, 10, 82, 32);
+    cancel.frame = NSMakeRect(704, 17, 82, 32);
     cancel.keyEquivalent = @"\e";
-    [self.settingsSheet.contentView addSubview:cancel];
+    [content addSubview:cancel];
 
     NSButton *save = [NSButton buttonWithTitle:@"Save" target:self action:@selector(saveSettings:)];
-    save.frame = NSMakeRect(354, 10, 82, 32);
+    save.frame = NSMakeRect(792, 17, 84, 32);
     save.keyEquivalent = @"\r";
-    [self.settingsSheet.contentView addSubview:save];
+    [content addSubview:save];
+    [self loadSettingsControlsFromSavedValues];
     return self.settingsSheet;
+}
+
+- (void)loadSettingsControlsFromSavedValues {
+    [self updateMotionButtons:self.motionStyle];
+    self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
+    self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
+    self.countSlider.integerValue = self.baseSquidCount;
+    self.countValueLabel.integerValue = self.baseSquidCount;
+    self.sizeSlider.doubleValue = self.maximumSquidSizePercent;
+    [self updateSizeValueLabel:self.maximumSquidSizePercent];
+    self.speedSlider.doubleValue = self.speedPercent;
+    [self updateSpeedValueLabel:self.speedPercent];
+    self.chanceField.integerValue = self.regularSquidChanceDenominator;
+    self.chanceStepper.integerValue = self.regularSquidChanceDenominator;
+    self.rainbowChanceField.integerValue = self.rainbowSquidChanceDenominator;
+    self.rainbowChanceStepper.integerValue = self.rainbowSquidChanceDenominator;
+    self.rainbowEnableButton.state = self.rainbowEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [self updateRainbowControls];
+    [self syncSettingsPreview];
+}
+
+- (void)syncSettingsPreview {
+    GoldenGateGlowSquidViewV28 *preview = (GoldenGateGlowSquidViewV28 *)self.settingsPreview;
+    if (!preview || !self.countSlider) return;
+
+    preview.baseSquidCount = MIN(MAX(self.countSlider.integerValue, 4), 40);
+    preview.maximumSquidSizePercent = MIN(MAX(self.sizeSlider.doubleValue, 8.0), 18.0);
+    preview.speedPercent = MIN(MAX(self.speedSlider.doubleValue, 40.0), 160.0);
+    preview.motionStyle = self.originalMotionButton.state == NSControlStateValueOn
+        ? GlowSquidMotionStyleOriginal
+        : GlowSquidMotionStyleSmooth;
+    preview.angleEnabled = self.angleButton.state == NSControlStateValueOn;
+    preview.invertHorizontal = self.invertHorizontalButton.state == NSControlStateValueOn;
+    preview.invertVertical = self.invertVerticalButton.state == NSControlStateValueOn;
+    preview.regularSquidChanceDenominator = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
+    preview.rainbowSquidChanceDenominator = MIN(MAX(self.rainbowChanceField.integerValue, 1), 100000000);
+    preview.rainbowEnabled = self.rainbowEnableButton.state == NSControlStateValueOn;
+    [preview seedSquidsForSize:preview.bounds.size];
+
+    // A one-in-a-million event would almost never appear in a small settings
+    // preview. Show one representative rainbow squid when the feature is
+    // enabled, without changing the saved probability used by the saver.
+    if (preview.rainbowEnabled && preview.squids.count > 0) {
+        GlowSquidParticle *sample = preview.squids.firstObject;
+        if (!sample.rainbow) {
+            sample.rainbow = YES;
+            sample.regular = NO;
+            sample.speed *= 0.55;
+            sample.animationRate *= 0.55;
+            sample.size = MAX(sample.size * 1.15, preview.bounds.size.height * 0.065);
+        }
+    }
+    [preview setNeedsDisplay:YES];
+}
+
+- (void)settingsControlChanged:(id)sender {
+    [self syncSettingsPreview];
+}
+
+- (void)restoreDefaults:(id)sender {
+    [self updateMotionButtons:GlowSquidMotionStyleOriginal];
+    self.angleButton.state = NSControlStateValueOn;
+    self.invertHorizontalButton.state = NSControlStateValueOff;
+    self.invertVerticalButton.state = NSControlStateValueOff;
+    self.countSlider.integerValue = 7;
+    self.countValueLabel.integerValue = 7;
+    self.sizeSlider.doubleValue = 9.0;
+    [self updateSizeValueLabel:9.0];
+    self.speedSlider.doubleValue = 70.0;
+    [self updateSpeedValueLabel:70.0];
+    self.rainbowEnableButton.state = NSControlStateValueOff;
+    self.rainbowChanceField.integerValue = 1000000;
+    self.rainbowChanceStepper.integerValue = 1000000;
+    self.chanceField.integerValue = 250;
+    self.chanceStepper.integerValue = 250;
+    [self updateRainbowControls];
+    [self syncSettingsPreview];
 }
 
 - (void)stepperChanged:(NSStepper *)sender {
     self.chanceField.integerValue = sender.integerValue;
+    [self syncSettingsPreview];
 }
 
 - (void)rainbowStepperChanged:(NSStepper *)sender {
     self.rainbowChanceField.integerValue = sender.integerValue;
+    [self syncSettingsPreview];
 }
 
 - (void)updateRainbowControls {
@@ -571,12 +708,14 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (void)rainbowEnableChanged:(NSButton *)sender {
     [self updateRainbowControls];
+    [self syncSettingsPreview];
 }
 
 - (void)countSliderChanged:(NSSlider *)sender {
     NSInteger value = MIN(MAX((NSInteger)lrint(sender.doubleValue), 4), 40);
     sender.integerValue = value;
     self.countValueLabel.integerValue = value;
+    [self syncSettingsPreview];
 }
 
 - (void)updateSizeValueLabel:(CGFloat)value {
@@ -587,6 +726,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     CGFloat value = MIN(MAX(round(sender.doubleValue * 2.0) / 2.0, 8.0), 18.0);
     sender.doubleValue = value;
     [self updateSizeValueLabel:value];
+    [self syncSettingsPreview];
 }
 
 - (void)updateSpeedValueLabel:(CGFloat)value {
@@ -597,6 +737,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     CGFloat value = MIN(MAX(round(sender.doubleValue / 5.0) * 5.0, 40.0), 160.0);
     sender.doubleValue = value;
     [self updateSpeedValueLabel:value];
+    [self syncSettingsPreview];
 }
 
 - (void)updateMotionButtons:(GlowSquidMotionStyle)style {
@@ -606,25 +747,12 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (void)motionButtonChanged:(NSButton *)sender {
     [self updateMotionButtons:(GlowSquidMotionStyle)sender.tag];
+    [self syncSettingsPreview];
 }
 
 - (void)cancelSettings:(id)sender {
-    [self updateMotionButtons:self.motionStyle];
-    self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-    self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
-    self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
-    self.countSlider.integerValue = self.baseSquidCount;
-    self.countValueLabel.integerValue = self.baseSquidCount;
-    self.sizeSlider.doubleValue = self.maximumSquidSizePercent;
-    [self updateSizeValueLabel:self.maximumSquidSizePercent];
-    self.speedSlider.doubleValue = self.speedPercent;
-    [self updateSpeedValueLabel:self.speedPercent];
-    self.chanceField.integerValue = self.regularSquidChanceDenominator;
-    self.chanceStepper.integerValue = self.regularSquidChanceDenominator;
-    self.rainbowChanceField.integerValue = self.rainbowSquidChanceDenominator;
-    self.rainbowChanceStepper.integerValue = self.rainbowSquidChanceDenominator;
-    self.rainbowEnableButton.state = self.rainbowEnabled ? NSControlStateValueOn : NSControlStateValueOff;
-    [self updateRainbowControls];
+    [self loadSettingsControlsFromSavedValues];
+    [self.settingsPreview stopAnimation];
     if (self.settingsSheet.sheetParent) {
         [self.settingsSheet.sheetParent endSheet:self.settingsSheet returnCode:NSModalResponseCancel];
     } else {
@@ -672,6 +800,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
         [self seedSquidsForSize:self.bounds.size];
         [self setNeedsDisplay:YES];
     }
+    [self.settingsPreview stopAnimation];
     if (self.settingsSheet.sheetParent) {
         [self.settingsSheet.sheetParent endSheet:self.settingsSheet returnCode:NSModalResponseOK];
     } else {

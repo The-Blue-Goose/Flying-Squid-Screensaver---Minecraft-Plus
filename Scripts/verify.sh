@@ -2,9 +2,9 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SAVER_PATH="$PROJECT_ROOT/build/Glow Squid - All Users v27.saver"
-EXECUTABLE_PATH="$SAVER_PATH/Contents/MacOS/GlowSquidAllUsersV27"
-PACKAGE_PATH="$PROJECT_ROOT/dist/Install Glow Squid for All Users v27 Universal.pkg"
+SAVER_PATH="$PROJECT_ROOT/build/Glow Squid - All Users v28.saver"
+EXECUTABLE_PATH="$SAVER_PATH/Contents/MacOS/GlowSquidAllUsersV28"
+PACKAGE_PATH="$PROJECT_ROOT/dist/Install Glow Squid for All Users v28 Universal.pkg"
 
 [[ -d "$SAVER_PATH" ]]
 [[ -f "$PACKAGE_PATH" ]]
@@ -18,7 +18,7 @@ VERIFY_ROOT="$(mktemp -d /tmp/flying-squid-verify.XXXXXX)"
 trap 'rm -rf "$VERIFY_ROOT"' EXIT
 pkgutil --expand-full "$PACKAGE_PATH" "$VERIFY_ROOT/expanded"
 
-PACKAGED_EXECUTABLE="$(find "$VERIFY_ROOT/expanded" -name GlowSquidAllUsersV27 -type f -print -quit)"
+PACKAGED_EXECUTABLE="$(find "$VERIFY_ROOT/expanded" -name GlowSquidAllUsersV28 -type f -print -quit)"
 [[ -n "$PACKAGED_EXECUTABLE" ]]
 [[ "$(lipo -archs "$PACKAGED_EXECUTABLE")" == *arm64* ]]
 [[ "$(lipo -archs "$PACKAGED_EXECUTABLE")" == *x86_64* ]]

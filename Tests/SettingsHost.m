@@ -10,6 +10,24 @@ int main(int argc, const char *argv[]) {
         if (![bundle loadAndReturnError:&error]) return 3;
         ScreenSaverView *view = [[bundle.principalClass alloc] initWithFrame:NSMakeRect(0, 0, 640, 360) isPreview:YES];
         NSWindow *sheet = view.configureSheet;
+        ScreenSaverView *livePreview = [view valueForKey:@"settingsPreview"];
+        NSSlider *countSlider = [view valueForKey:@"countSlider"];
+        NSUInteger initialPreviewCount = [[livePreview valueForKey:@"squids"] count];
+        countSlider.integerValue = 16;
+        [NSApp sendAction:countSlider.action to:countSlider.target from:countSlider];
+        NSUInteger changedPreviewCount = [[livePreview valueForKey:@"squids"] count];
+        if (!livePreview || changedPreviewCount <= initialPreviewCount) {
+            fprintf(stderr, "live settings preview did not respond to the squid-count control\n");
+            return 4;
+        }
+        [NSApp sendAction:NSSelectorFromString(@"restoreDefaults:") to:view from:nil];
+        if (countSlider.integerValue != 7 || [[livePreview valueForKey:@"baseSquidCount"] integerValue] != 7) {
+            fprintf(stderr, "Restore Defaults did not reset the controls and live preview\n");
+            return 5;
+        }
+        printf("settings interaction check: live preview count %lu -> %lu -> default %ld\n",
+               (unsigned long)initialPreviewCount, (unsigned long)changedPreviewCount,
+               (long)countSlider.integerValue);
         [sheet orderFront:nil];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             NSView *content = sheet.contentView;
