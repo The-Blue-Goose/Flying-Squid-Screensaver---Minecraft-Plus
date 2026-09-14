@@ -51,20 +51,20 @@ STAGING_ROOT="$(mktemp -d /tmp/flying-squid-package.XXXXXX)"
 trap 'rm -rf "$STAGING_ROOT"' EXIT
 ditto "$SAVER_PATH" "$STAGING_ROOT/$SAVER_NAME"
 
-PACKAGE_PATH="$DIST_ROOT/Install Glow Squid for All Users v28 Universal.pkg"
+PACKAGE_PATH="$DIST_ROOT/Install Glow Squid for All Users v28.1 Universal.pkg"
 PACKAGE_ARGS=(
   --root "$STAGING_ROOT"
   --component-plist "$PROJECT_ROOT/Config/component.plist"
   --install-location "/Library/Screen Savers"
   --identifier "local.glowsquid.golden-gate.v28.installer"
-  --version "28.0"
+  --version "28.1"
 )
 if [[ -n "${INSTALLER_SIGNING_IDENTITY:-}" ]]; then
   PACKAGE_ARGS+=(--sign "$INSTALLER_SIGNING_IDENTITY")
 fi
 pkgbuild "${PACKAGE_ARGS[@]}" "$PACKAGE_PATH"
 
-BACKUP_PATH="$DIST_ROOT/Glow Squid - All Users v28 Universal Backup.zip"
+BACKUP_PATH="$DIST_ROOT/Glow Squid - All Users v28.1 Universal Backup.zip"
 ditto -c -k --sequesterRsrc --keepParent "$SAVER_PATH" "$BACKUP_PATH"
 
 printf 'Built %s\n' "$SAVER_PATH"

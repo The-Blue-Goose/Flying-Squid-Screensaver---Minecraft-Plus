@@ -25,7 +25,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     GlowSquidMotionStyleOriginal = 1,
 };
 
-@interface GoldenGateGlowSquidViewV28 : ScreenSaverView
+@interface GoldenGateGlowSquidViewV28 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
 @property(nonatomic, strong) NSImage *atlas;
 @property(nonatomic, strong) NSImage *rainbowAtlas;
 @property(nonatomic, strong) NSMutableArray<GlowSquidParticle *> *squids;
@@ -340,6 +340,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];
     self.settingsSheet.contentViewController = self.settingsViewController;
+    self.settingsSheet.delegate = self;
     self.settingsSheet.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     self.settingsSheet.title = @"Flying Squid Settings";
     self.settingsSheet.styleMask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
@@ -537,6 +538,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     self.rainbowChanceField.integerValue = self.rainbowSquidChanceDenominator;
     self.rainbowChanceField.alignment = NSTextAlignmentRight;
     self.rainbowChanceField.target = self;
+    self.rainbowChanceField.delegate = self;
     self.rainbowChanceField.action = @selector(settingsControlChanged:);
     [content addSubview:self.rainbowChanceField];
 
@@ -573,6 +575,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     self.chanceField.integerValue = self.regularSquidChanceDenominator;
     self.chanceField.alignment = NSTextAlignmentRight;
     self.chanceField.target = self;
+    self.chanceField.delegate = self;
     self.chanceField.action = @selector(settingsControlChanged:);
     [content addSubview:self.chanceField];
 
@@ -637,6 +640,13 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     GoldenGateGlowSquidViewV28 *preview = (GoldenGateGlowSquidViewV28 *)self.settingsPreview;
     if (!preview || !self.countSlider) return;
 
+    BOOL rebuild = preview.baseSquidCount != self.countSlider.integerValue
+        || fabs(preview.maximumSquidSizePercent - self.sizeSlider.doubleValue) > 0.01
+        || preview.rainbowEnabled != (self.rainbowEnableButton.state == NSControlStateValueOn)
+        || preview.regularSquidChanceDenominator != self.chanceField.integerValue
+        || preview.rainbowSquidChanceDenominator != self.rainbowChanceField.integerValue;
+    CGFloat oldSpeed = preview.speedPercent;
+    GlowSquidMotionStyle oldStyle = preview.motionStyle;
     preview.baseSquidCount = MIN(MAX(self.countSlider.integerValue, 4), 40);
     preview.maximumSquidSizePercent = MIN(MAX(self.sizeSlider.doubleValue, 8.0), 18.0);
     preview.speedPercent = MIN(MAX(self.speedSlider.doubleValue, 40.0), 160.0);
@@ -649,7 +659,19 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     preview.regularSquidChanceDenominator = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
     preview.rainbowSquidChanceDenominator = MIN(MAX(self.rainbowChanceField.integerValue, 1), 100000000);
     preview.rainbowEnabled = self.rainbowEnableButton.state == NSControlStateValueOn;
-    [preview seedSquidsForSize:preview.bounds.size];
+    if (rebuild) {
+        [preview seedSquidsForSize:preview.bounds.size];
+    } else {
+        // Preserve position and animation phase while changing cadence/style.
+        for (GlowSquidParticle *squid in preview.squids) {
+            CGFloat oldRate = oldStyle == GlowSquidMotionStyleOriginal
+                ? squid.animationRate * oldSpeed / 100.0 : 0.75 * (squid.rainbow ? 0.55 : 1.0);
+            CGFloat newRate = preview.motionStyle == GlowSquidMotionStyleOriginal
+                ? squid.animationRate * preview.speedPercent / 100.0 : 0.75 * (squid.rainbow ? 0.55 : 1.0);
+            CGFloat phase = fmod(squid.phase / 10.0 + preview.elapsed * (oldRate - newRate), 1.0);
+            squid.phase = (phase < 0.0 ? phase + 1.0 : phase) * 10.0;
+        }
+    }
 
     // A one-in-a-million event would almost never appear in a small settings
     // preview. Show one representative rainbow squid when the feature is
@@ -668,10 +690,25 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)settingsControlChanged:(id)sender {
+    self.chanceField.integerValue = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
+    self.rainbowChanceField.integerValue = MIN(MAX(self.rainbowChanceField.integerValue, 1), 100000000);
+    self.chanceStepper.integerValue = self.chanceField.integerValue;
+    self.rainbowChanceStepper.integerValue = self.rainbowChanceField.integerValue;
     [self syncSettingsPreview];
 }
 
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    [self settingsControlChanged:notification.object];
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+    if (notification.object == self.settingsSheet) {
+        [self.settingsPreview stopAnimation];
+    }
+}
+
 - (void)restoreDefaults:(id)sender {
+    [self.settingsSheet makeFirstResponder:nil];
     [self updateMotionButtons:GlowSquidMotionStyleOriginal];
     self.angleButton.state = NSControlStateValueOn;
     self.invertHorizontalButton.state = NSControlStateValueOff;
@@ -761,6 +798,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)saveSettings:(id)sender {
+    [self.settingsSheet makeFirstResponder:nil];
     NSInteger value = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
     NSInteger rainbowValue = MIN(MAX(self.rainbowChanceField.integerValue, 1), 100000000);
     NSInteger newSquidCount = MIN(MAX(self.countSlider.integerValue, 4), 40);

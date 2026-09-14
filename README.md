@@ -116,8 +116,12 @@ cd Flying-Squid-Screensaver---Minecraft-Plus
 The build script produces:
 
 - `build/Glow Squid - All Users v28.saver`
-- `dist/Install Glow Squid for All Users v28 Universal.pkg`
-- `dist/Glow Squid - All Users v28 Universal Backup.zip`
+- `dist/Install Glow Squid for All Users v28.1 Universal.pkg`
+- `dist/Glow Squid - All Users v28.1 Universal Backup.zip`
+
+Version 28.1 updates the existing v28 bundle and retains its saved preferences.
+It smooths live-preview adjustments, synchronizes rarity fields with their
+steppers, and stops the preview when the settings window closes.
 
 Confirm the Universal 2 architectures with:
 
@@ -142,7 +146,7 @@ Keychain profile:
 
 ```bash
 NOTARY_KEYCHAIN_PROFILE="your-profile" \
-./Scripts/notarize.sh "dist/Install Glow Squid for All Users v28 Universal.pkg"
+./Scripts/notarize.sh "dist/Install Glow Squid for All Users v28.1 Universal.pkg"
 ```
 
 Apple's current process is documented in
