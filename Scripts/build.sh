@@ -19,6 +19,8 @@ cp "$PROJECT_ROOT/Resources/GlowSquid.icns" "$SAVER_PATH/Contents/Resources/Glow
 cp "$PROJECT_ROOT/Resources/squids.png" "$SAVER_PATH/Contents/Resources/squids.png"
 cp "$PROJECT_ROOT/Resources/rainbow-squids.png" "$SAVER_PATH/Contents/Resources/rainbow-squids.png"
 cp "$PROJECT_ROOT/Resources/thumbnail.png" "$SAVER_PATH/Contents/Resources/thumbnail.png"
+cp "$PROJECT_ROOT/Resources/OLD_WATER.png" "$SAVER_PATH/Contents/Resources/OLD_WATER.png"
+cp "$PROJECT_ROOT/Resources/NEW_WATER.png" "$SAVER_PATH/Contents/Resources/NEW_WATER.png"
 
 clang \
   -arch arm64 \
@@ -57,7 +59,7 @@ PACKAGE_ARGS=(
   --component-plist "$PROJECT_ROOT/Config/component.plist"
   --install-location "/Library/Screen Savers"
   --identifier "local.glowsquid.golden-gate.v28.installer"
-  --version "28.2"
+  --version "28.3"
 )
 if [[ -n "${INSTALLER_SIGNING_IDENTITY:-}" ]]; then
   PACKAGE_ARGS+=(--sign "$INSTALLER_SIGNING_IDENTITY")

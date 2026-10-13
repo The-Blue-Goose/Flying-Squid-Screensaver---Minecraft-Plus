@@ -60,6 +60,16 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 @property(nonatomic, strong) NSTextField *rainbowChanceField;
 @property(nonatomic, strong) NSStepper *rainbowChanceStepper;
 @property(nonatomic, strong) NSButton *rainbowEnableButton;
+@property(nonatomic) NSInteger backgroundStyle;
+@property(nonatomic) CGFloat backgroundOpacity;
+@property(nonatomic, strong) NSColor *backgroundColor;
+@property(nonatomic, strong) NSArray<NSColor *> *waterPatterns;
+@property(nonatomic) NSInteger cachedWaterStyle;
+@property(nonatomic, strong) NSColor *cachedWaterColor;
+@property(nonatomic, strong) NSPopUpButton *backgroundStylePopup;
+@property(nonatomic, strong) NSColorWell *backgroundColorWell;
+@property(nonatomic, strong) NSSlider *backgroundOpacitySlider;
+@property(nonatomic, strong) NSTextField *backgroundOpacityLabel;
 @end
 
 @implementation GoldenGateGlowSquidViewV28
@@ -82,7 +92,17 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
             @"AngleEnabled": @YES,
             @"InvertHorizontal": @NO,
             @"InvertVertical": @NO,
+            @"BackgroundStyle": @0,
+            @"BackgroundOpacity": @0.0,
+            @"BackgroundRed": @0.15,
+            @"BackgroundGreen": @0.40,
+            @"BackgroundBlue": @0.85,
         }];
+        self.backgroundStyle = MIN(MAX([defaults integerForKey:@"BackgroundStyle"], 0), 2);
+        self.backgroundOpacity = MIN(MAX([defaults doubleForKey:@"BackgroundOpacity"], 0.0), 1.0);
+        self.backgroundColor = [NSColor colorWithSRGBRed:MIN(MAX([defaults doubleForKey:@"BackgroundRed"], 0), 1)
+            green:MIN(MAX([defaults doubleForKey:@"BackgroundGreen"], 0), 1)
+            blue:MIN(MAX([defaults doubleForKey:@"BackgroundBlue"], 0), 1) alpha:1];
         self.regularSquidChanceDenominator = MAX(1, [defaults integerForKey:@"RegularSquidChanceDenominator"]);
         self.rainbowSquidChanceDenominator = MAX(1, [defaults integerForKey:@"RainbowSquidChanceDenominator"]);
         self.rainbowEnabled = [defaults boolForKey:@"RainbowEnabled"];
@@ -276,9 +296,71 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     return 9;
 }
 
-- (void)drawRect:(NSRect)dirtyRect {
+- (void)drawBackground:(NSRect)dirtyRect {
     [[NSColor blackColor] setFill];
     NSRectFill(dirtyRect);
+    if (self.backgroundOpacity <= 0) return;
+    if (self.backgroundStyle == 0) {
+        [[self.backgroundColor colorWithAlphaComponent:self.backgroundOpacity] setFill];
+        NSRectFillUsingOperation(dirtyRect, NSCompositingOperationSourceOver);
+        return;
+    }
+    // Cache one tinted tile per animation frame; no pixel processing per tick.
+    if (!self.waterPatterns || self.cachedWaterStyle != self.backgroundStyle
+        || ![self.cachedWaterColor isEqual:self.backgroundColor]) {
+        NSString *name = self.backgroundStyle == 1 ? @"OLD_WATER" : @"NEW_WATER";
+        NSURL *url = [[NSBundle bundleForClass:self.class] URLForResource:name withExtension:@"png"];
+        NSBitmapImageRep *source = url ? [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfURL:url]] : nil;
+        NSMutableArray *patterns = [NSMutableArray array];
+        NSInteger width = source.pixelsWide;
+        // Decode indexed/grayscale PNGs into an explicit RGB bitmap first.
+        // AppKit's per-pixel color accessor does not handle every PNG palette.
+        NSBitmapImageRep *decoded = width > 0 ? [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:width pixelsHigh:source.pixelsHigh bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+            isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0] : nil;
+        if (decoded) {
+            CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef context = CGBitmapContextCreate(decoded.bitmapData, width, source.pixelsHigh,
+                8, decoded.bytesPerRow, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+            CGContextDrawImage(context, CGRectMake(0, 0, width, source.pixelsHigh), source.CGImage);
+            CGContextRelease(context);
+            CGColorSpaceRelease(space);
+            source = decoded;
+        }
+        NSColor *tint = [self.backgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        for (NSInteger frame = 0; width > 0 && frame < source.pixelsHigh / width; frame++) {
+            NSBitmapImageRep *tile = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                pixelsWide:width pixelsHigh:width bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+                isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+            for (NSInteger y = 0; y < width; y++) {
+                for (NSInteger x = 0; x < width; x++) {
+                    unsigned char *pixel = source.bitmapData + (frame * width + y) * source.bytesPerRow + x * 4;
+                    unsigned char *out = tile.bitmapData + y * tile.bytesPerRow + x * 4;
+                    out[0] = (unsigned char)lrint(tint.redComponent * pixel[0]);
+                    out[1] = (unsigned char)lrint(tint.greenComponent * pixel[0]);
+                    out[2] = (unsigned char)lrint(tint.blueComponent * pixel[0]);
+                    out[3] = pixel[3];
+                }
+            }
+            NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(80, 80)];
+            [image addRepresentation:tile];
+            [patterns addObject:[NSColor colorWithPatternImage:image]];
+        }
+        self.waterPatterns = patterns;
+        self.cachedWaterStyle = self.backgroundStyle;
+        self.cachedWaterColor = self.backgroundColor;
+    }
+    if (self.waterPatterns.count == 0) return;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext.imageInterpolation = NSImageInterpolationNone;
+    CGContextSetAlpha(NSGraphicsContext.currentContext.CGContext, self.backgroundOpacity);
+    [self.waterPatterns[(NSUInteger)(self.elapsed * 8.0) % self.waterPatterns.count] setFill];
+    NSRectFillUsingOperation(dirtyRect, NSCompositingOperationSourceOver);
+    [NSGraphicsContext restoreGraphicsState];
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    [self drawBackground:dirtyRect];
     if (!self.atlas) {
         return;
     }
@@ -383,44 +465,44 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     [content addSubview:previewCaption];
 
     NSTextField *motionTitle = [NSTextField labelWithString:@"Movement"];
-    motionTitle.frame = NSMakeRect(26, 309, 390, 24);
+    motionTitle.frame = NSMakeRect(26, 318, 390, 24);
     motionTitle.font = [NSFont boldSystemFontOfSize:14.0];
     [content addSubview:motionTitle];
 
     self.smoothMotionButton = [NSButton radioButtonWithTitle:@"Smooth" target:self action:@selector(motionButtonChanged:)];
     self.smoothMotionButton.tag = GlowSquidMotionStyleSmooth;
-    self.smoothMotionButton.frame = NSMakeRect(26, 276, 116, 28);
+    self.smoothMotionButton.frame = NSMakeRect(26, 291, 116, 28);
     [content addSubview:self.smoothMotionButton];
 
     self.originalMotionButton = [NSButton radioButtonWithTitle:@"Original" target:self action:@selector(motionButtonChanged:)];
     self.originalMotionButton.tag = GlowSquidMotionStyleOriginal;
-    self.originalMotionButton.frame = NSMakeRect(156, 276, 116, 28);
+    self.originalMotionButton.frame = NSMakeRect(156, 291, 116, 28);
     [content addSubview:self.originalMotionButton];
     [self updateMotionButtons:self.motionStyle];
 
     NSTextField *motionHint = [NSTextField labelWithString:@"Original pauses while animating, then makes a quick swim stroke."];
-    motionHint.frame = NSMakeRect(26, 253, 390, 20);
+    motionHint.frame = NSMakeRect(26, 270, 390, 20);
     motionHint.textColor = NSColor.secondaryLabelColor;
     motionHint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:motionHint];
 
     NSTextField *directionTitle = [NSTextField labelWithString:@"Direction"];
-    directionTitle.frame = NSMakeRect(26, 213, 390, 24);
+    directionTitle.frame = NSMakeRect(26, 243, 390, 24);
     directionTitle.font = [NSFont boldSystemFontOfSize:14.0];
     [content addSubview:directionTitle];
 
     self.angleButton = [NSButton checkboxWithTitle:@"Move diagonally down-left" target:self action:@selector(settingsControlChanged:)];
-    self.angleButton.frame = NSMakeRect(26, 180, 260, 28);
+    self.angleButton.frame = NSMakeRect(26, 216, 260, 28);
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.angleButton];
 
     self.invertHorizontalButton = [NSButton checkboxWithTitle:@"Invert left/right" target:self action:@selector(settingsControlChanged:)];
-    self.invertHorizontalButton.frame = NSMakeRect(26, 148, 170, 28);
+    self.invertHorizontalButton.frame = NSMakeRect(26, 189, 170, 28);
     self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.invertHorizontalButton];
 
     self.invertVerticalButton = [NSButton checkboxWithTitle:@"Invert up/down" target:self action:@selector(settingsControlChanged:)];
-    self.invertVerticalButton.frame = NSMakeRect(215, 148, 170, 28);
+    self.invertVerticalButton.frame = NSMakeRect(215, 189, 170, 28);
     self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.invertVerticalButton];
 
@@ -598,6 +680,37 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     hint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:hint];
 
+    NSTextField *backgroundTitle = [NSTextField labelWithString:@"Background"];
+    backgroundTitle.frame = NSMakeRect(26, 158, 200, 22);
+    backgroundTitle.font = [NSFont boldSystemFontOfSize:14];
+    [content addSubview:backgroundTitle];
+    self.backgroundStylePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(24, 124, 225, 28) pullsDown:NO];
+    [self.backgroundStylePopup addItemsWithTitles:@[@"Solid Color", @"Old Water", @"New Water"]];
+    self.backgroundStylePopup.target = self;
+    self.backgroundStylePopup.action = @selector(backgroundChanged:);
+    [self.backgroundStylePopup setAccessibilityLabel:@"Background style"];
+    [content addSubview:self.backgroundStylePopup];
+    NSTextField *colorTitle = [NSTextField labelWithString:@"Color"];
+    colorTitle.frame = NSMakeRect(268, 128, 65, 22);
+    [content addSubview:colorTitle];
+    self.backgroundColorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(338, 124, 78, 28)];
+    self.backgroundColorWell.target = self;
+    self.backgroundColorWell.action = @selector(backgroundChanged:);
+    [self.backgroundColorWell setAccessibilityLabel:@"Background color"];
+    [content addSubview:self.backgroundColorWell];
+    NSTextField *opacityTitle = [NSTextField labelWithString:@"Opacity"];
+    opacityTitle.frame = NSMakeRect(26, 91, 70, 22);
+    [content addSubview:opacityTitle];
+    self.backgroundOpacitySlider = [NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(backgroundChanged:)];
+    self.backgroundOpacitySlider.frame = NSMakeRect(100, 90, 253, 26);
+    self.backgroundOpacitySlider.continuous = YES;
+    [self.backgroundOpacitySlider setAccessibilityLabel:@"Background opacity"];
+    [content addSubview:self.backgroundOpacitySlider];
+    self.backgroundOpacityLabel = [NSTextField labelWithString:@"0%"];
+    self.backgroundOpacityLabel.frame = NSMakeRect(361, 92, 55, 22);
+    self.backgroundOpacityLabel.alignment = NSTextAlignmentRight;
+    [content addSubview:self.backgroundOpacityLabel];
+
     NSButton *restore = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(restoreDefaults:)];
     restore.frame = NSMakeRect(22, 17, 154, 32);
     restore.toolTip = @"Load the original recommended values into this sheet";
@@ -624,6 +737,9 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)loadSettingsControlsFromSavedValues {
+    [self.backgroundStylePopup selectItemAtIndex:self.backgroundStyle];
+    self.backgroundColorWell.color = self.backgroundColor;
+    self.backgroundOpacitySlider.doubleValue = self.backgroundOpacity * 100.0;
     [self updateMotionButtons:self.motionStyle];
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
@@ -646,6 +762,10 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 - (void)syncSettingsPreview {
     GoldenGateGlowSquidViewV28 *preview = (GoldenGateGlowSquidViewV28 *)self.settingsPreview;
     if (!preview || !self.countSlider) return;
+    preview.backgroundStyle = self.backgroundStylePopup.indexOfSelectedItem;
+    preview.backgroundColor = [self.backgroundColorWell.color colorWithAlphaComponent:1.0];
+    preview.backgroundOpacity = self.backgroundOpacitySlider.doubleValue / 100.0;
+    self.backgroundOpacityLabel.stringValue = [NSString stringWithFormat:@"%.0f%%", self.backgroundOpacitySlider.doubleValue];
 
     BOOL rebuild = preview.baseSquidCount != self.countSlider.integerValue
         || fabs(preview.maximumSquidSizePercent - self.sizeSlider.doubleValue) > 0.01
@@ -704,17 +824,25 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     [self syncSettingsPreview];
 }
 
+- (void)backgroundChanged:(id)sender {
+    [self syncSettingsPreview];
+}
+
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
     [self settingsControlChanged:notification.object];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
     if (notification.object == self.settingsSheet) {
+        [self.backgroundColorWell deactivate];
         [self.settingsPreview stopAnimation];
     }
 }
 
 - (void)restoreDefaults:(id)sender {
+    [self.backgroundStylePopup selectItemAtIndex:0];
+    self.backgroundColorWell.color = [NSColor colorWithSRGBRed:0.15 green:0.40 blue:0.85 alpha:1];
+    self.backgroundOpacitySlider.doubleValue = 0;
     [self.settingsSheet makeFirstResponder:nil];
     [self updateMotionButtons:GlowSquidMotionStyleOriginal];
     self.angleButton.state = NSControlStateValueOn;
@@ -795,6 +923,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)cancelSettings:(id)sender {
+    [self.backgroundColorWell deactivate];
     [self loadSettingsControlsFromSavedValues];
     [self.settingsPreview stopAnimation];
     if (self.settingsSheet.sheetParent) {
@@ -805,6 +934,10 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)saveSettings:(id)sender {
+    [self.backgroundColorWell deactivate];
+    self.backgroundStyle = self.backgroundStylePopup.indexOfSelectedItem;
+    self.backgroundOpacity = self.backgroundOpacitySlider.doubleValue / 100.0;
+    self.backgroundColor = [[self.backgroundColorWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1];
     [self.settingsSheet makeFirstResponder:nil];
     NSInteger value = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
     NSInteger rainbowValue = MIN(MAX(self.rainbowChanceField.integerValue, 1), 100000000);
@@ -831,6 +964,12 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     NSBundle *bundle = [NSBundle bundleForClass:self.class];
     ScreenSaverDefaults *defaults = [ScreenSaverDefaults defaultsForModuleWithName:bundle.bundleIdentifier];
     [defaults setInteger:value forKey:@"RegularSquidChanceDenominator"];
+    [defaults setInteger:self.backgroundStyle forKey:@"BackgroundStyle"];
+    [defaults setDouble:self.backgroundOpacity forKey:@"BackgroundOpacity"];
+    [defaults setDouble:self.backgroundColor.redComponent forKey:@"BackgroundRed"];
+    [defaults setDouble:self.backgroundColor.greenComponent forKey:@"BackgroundGreen"];
+    [defaults setDouble:self.backgroundColor.blueComponent forKey:@"BackgroundBlue"];
+    [self setNeedsDisplay:YES];
     [defaults setInteger:rainbowValue forKey:@"RainbowSquidChanceDenominator"];
     [defaults setBool:self.rainbowEnabled forKey:@"RainbowEnabled"];
     [defaults setInteger:self.baseSquidCount forKey:@"SquidCount"];

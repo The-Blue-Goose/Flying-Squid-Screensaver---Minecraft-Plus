@@ -40,6 +40,9 @@ Silicon (`arm64`) and Intel (`x86_64`) Macs.
 - Optional ultra-rare rainbow squid with a full-body moving RGB wave, fixed
   white highlights, and a slower, more noticeable pass.
 - Fully offline operation after installation.
+- Optional Solid Color, Old Water, or New Water backgrounds, with one shared
+  color and opacity control. Both water textures animate through 32 frames.
+  The default is blue at 0% opacity, preserving the original black background.
 
 ![Rare rainbow squid with moving RGB lighting](docs/images/rainbow-squid.gif)
 
@@ -100,6 +103,9 @@ and administrator authorization.
 | Rainbow squid | Off | Enables the special RGB squid encounter. |
 | Rainbow chance | 1 in 1,000,000 | Applied only when rainbow squids are enabled. |
 | Regular squid chance | 1 in 250 | Controls rare non-glowing squid passes. |
+| Background style | Solid Color | Choose a flat color or animated Old/New Water. |
+| Background color | Blue | Shared tint for all three background styles. |
+| Background opacity | 0% | Fade the background over black; does not fade the squids. |
 
 Settings are stored per user through `ScreenSaverDefaults`.
 
@@ -121,6 +127,8 @@ The build script produces:
 
 The version appears near the bottom edge of the Options window. Version 28.2
 uses the name Glow Squids throughout and retains the v28 preference identifier.
+Version 28.3 adds animated water backgrounds using the supplied Old Water and
+New Water texture strips; color and opacity persist when switching styles.
 If an older version-named bundle remains installed, remove that older bundle
 from `/Library/Screen Savers` to avoid duplicate entries.
 
