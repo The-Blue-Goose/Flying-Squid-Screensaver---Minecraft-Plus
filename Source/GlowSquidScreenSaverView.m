@@ -1,6 +1,35 @@
 #import <Cocoa/Cocoa.h>
+#import "SpaceScene.h"
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenSaver/ScreenSaver.h>
+
+// Stable random samples keep particles smooth between frames, with a new
+// position and brightness each time a particle finishes its fade cycle.
+static CGFloat DeepRandom(uint64_t seed) {
+    seed += 0x9e3779b97f4a7c15ULL;
+    seed = (seed ^ (seed >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    seed = (seed ^ (seed >> 27)) * 0x94d049bb133111ebULL;
+    seed ^= seed >> 31;
+    return (CGFloat)(seed >> 11) / 9007199254740992.0;
+}
+
+// Accept grouped numbers without NSString's prefix-only integer conversion.
+@interface GlowSquidChanceField : NSTextField
+@property(nonatomic) NSInteger fallbackDenominator;
+@end
+@implementation GlowSquidChanceField
+- (NSInteger)integerValue {
+    NSString *text = self.stringValue;
+    NSMutableString *digits = [NSMutableString string];
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if (c >= '0' && c <= '9') [digits appendFormat:@"%C", c];
+        else if (c != ',' && c != '.' && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:c])
+            return self.fallbackDenominator;
+    }
+    return digits.length && digits.longLongValue > 0 ? MIN(digits.longLongValue, 100000000) : self.fallbackDenominator;
+}
+@end
 
 @interface GlowSquidParticle : NSObject
 @property(nonatomic) CGFloat x;
@@ -8,7 +37,7 @@
 @property(nonatomic) CGFloat depth;
 @property(nonatomic) CGFloat size;
 @property(nonatomic) CGFloat speed;
-@property(nonatomic) CGFloat drift;
+
 @property(nonatomic) CGFloat phase;
 @property(nonatomic) CGFloat wave;
 @property(nonatomic) CGFloat animationRate;
@@ -25,12 +54,23 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     GlowSquidMotionStyleOriginal = 1,
 };
 
-@interface GoldenGateGlowSquidViewV28 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
+typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
+    GlowSquidEnvironmentSolid = 0,
+    GlowSquidEnvironmentOldWater,
+    GlowSquidEnvironmentNewWater,
+    GlowSquidEnvironmentDeep,
+    GlowSquidEnvironmentRain,
+    GlowSquidEnvironmentSnow,
+    GlowSquidEnvironmentPlanets,
+};
+
+@interface GoldenGateGlowSquidViewV293 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
 @property(nonatomic, strong) NSImage *atlas;
 @property(nonatomic, strong) NSImage *rainbowAtlas;
 @property(nonatomic, strong) NSMutableArray<GlowSquidParticle *> *squids;
 @property(nonatomic) NSTimeInterval elapsed;
 @property(nonatomic) NSTimeInterval lastFrameTime;
+@property(nonatomic) NSTimeInterval lastPreferenceRefresh;
 @property(nonatomic) NSInteger regularSquidChanceDenominator;
 @property(nonatomic) NSInteger rainbowSquidChanceDenominator;
 @property(nonatomic) BOOL rainbowEnabled;
@@ -60,61 +100,76 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 @property(nonatomic, strong) NSTextField *rainbowChanceField;
 @property(nonatomic, strong) NSStepper *rainbowChanceStepper;
 @property(nonatomic, strong) NSButton *rainbowEnableButton;
-@property(nonatomic) NSInteger backgroundStyle;
+@property(nonatomic) GlowSquidEnvironmentStyle backgroundStyle;
+@property(nonatomic) BOOL needsDepthSort;
+@property(nonatomic, strong) NSArray<GlowSquidParticle *> *drawOrder;
+@property(nonatomic, strong) ScreenSaverDefaults *preferences;
 @property(nonatomic) CGFloat backgroundOpacity;
+@property(nonatomic) BOOL effectInForeground;
+@property(nonatomic) uint64_t deepSeed;
+@property(nonatomic) BOOL settingsPreviewOnly;
+@property(nonatomic) CGFloat waterTileSize;
+@property(nonatomic) CGFloat cachedWaterTileSize;
 @property(nonatomic, strong) NSColor *backgroundColor;
 @property(nonatomic, strong) NSArray<NSColor *> *waterPatterns;
+@property(nonatomic, strong) NSArray<NSBitmapImageRep *> *waterFrames;
 @property(nonatomic) NSInteger cachedWaterStyle;
 @property(nonatomic, strong) NSColor *cachedWaterColor;
 @property(nonatomic, strong) NSPopUpButton *backgroundStylePopup;
 @property(nonatomic, strong) NSColorWell *backgroundColorWell;
 @property(nonatomic, strong) NSSlider *backgroundOpacitySlider;
 @property(nonatomic, strong) NSTextField *backgroundOpacityLabel;
+@property(nonatomic, strong) NSSlider *waterTileSizeSlider;
+@property(nonatomic, strong) NSTextField *waterTileSizeLabel;
+@property(nonatomic, strong) NSTextField *waterTileSizeTitle;
+@property(nonatomic, strong) NSButton *foregroundButton;
+@property(nonatomic, strong) NSTextField *environmentHint;
+@property(nonatomic, strong) GSSpaceOptions *spaceOptions;
+@property(nonatomic, strong) GSSpaceScene *scene;
+@property(nonatomic, strong) NSButton *previewImpactButton;
+@property(nonatomic, strong) NSArray<NSView *> *squidControls, *standardControls, *spaceControls;
+@property(nonatomic, strong) NSView *spacePanel;
+@property(nonatomic, strong) NSSegmentedControl *spaceTabs;
+@property(nonatomic, strong) NSColorWell *skyWell, *starWell;
+@property(nonatomic, strong) NSButton *meteorButton;
+@property(nonatomic, strong) NSPopUpButton *collisionPopup;
+@property(nonatomic, strong) NSTextField *orbitHint;
+@property(nonatomic, strong) NSPopUpButton *orbitPopup;
+@property(nonatomic, strong) NSArray<NSSlider *> *spaceSliders;
+@property(nonatomic, strong) NSArray<NSTextField *> *spaceLabels;
 @end
 
-@implementation GoldenGateGlowSquidViewV28
+@implementation GoldenGateGlowSquidViewV293
 
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)isPreview {
     self = [super initWithFrame:frame isPreview:isPreview];
     if (self) {
         self.animationTimeInterval = 1.0 / 30.0;
         self.squids = [NSMutableArray array];
+        self.deepSeed = ((uint64_t)arc4random() << 32) | arc4random();
         NSBundle *bundle = [NSBundle bundleForClass:self.class];
         ScreenSaverDefaults *defaults = [ScreenSaverDefaults defaultsForModuleWithName:bundle.bundleIdentifier];
         [defaults registerDefaults:@{
             @"RegularSquidChanceDenominator": @250,
             @"RainbowSquidChanceDenominator": @1000000,
-            @"RainbowEnabled": @NO,
-            @"SquidCount": @7,
-            @"MaximumSquidSizePercent": @9.0,
-            @"SpeedPercent": @70.0,
+            @"RainbowEnabled": @YES,
+            @"SquidCount": @15,
+            @"MaximumSquidSizePercent": @8.5,
+            @"SpeedPercent": @80.0,
             @"MotionStyle": @(GlowSquidMotionStyleOriginal),
             @"AngleEnabled": @YES,
             @"InvertHorizontal": @NO,
             @"InvertVertical": @NO,
             @"BackgroundStyle": @0,
             @"BackgroundOpacity": @0.0,
+            @"EffectInForeground": @NO,
+            @"WaterTileSize": @32.0,
             @"BackgroundRed": @0.15,
             @"BackgroundGreen": @0.40,
             @"BackgroundBlue": @0.85,
         }];
-        self.backgroundStyle = MIN(MAX([defaults integerForKey:@"BackgroundStyle"], 0), 2);
-        self.backgroundOpacity = MIN(MAX([defaults doubleForKey:@"BackgroundOpacity"], 0.0), 1.0);
-        self.backgroundColor = [NSColor colorWithSRGBRed:MIN(MAX([defaults doubleForKey:@"BackgroundRed"], 0), 1)
-            green:MIN(MAX([defaults doubleForKey:@"BackgroundGreen"], 0), 1)
-            blue:MIN(MAX([defaults doubleForKey:@"BackgroundBlue"], 0), 1) alpha:1];
-        self.regularSquidChanceDenominator = MAX(1, [defaults integerForKey:@"RegularSquidChanceDenominator"]);
-        self.rainbowSquidChanceDenominator = MAX(1, [defaults integerForKey:@"RainbowSquidChanceDenominator"]);
-        self.rainbowEnabled = [defaults boolForKey:@"RainbowEnabled"];
-        self.baseSquidCount = MIN(MAX([defaults integerForKey:@"SquidCount"], 4), 40);
-        self.maximumSquidSizePercent = MIN(MAX([defaults doubleForKey:@"MaximumSquidSizePercent"], 8.0), 18.0);
-        self.speedPercent = MIN(MAX([defaults doubleForKey:@"SpeedPercent"], 40.0), 160.0);
-        self.motionStyle = [defaults integerForKey:@"MotionStyle"] == GlowSquidMotionStyleOriginal
-            ? GlowSquidMotionStyleOriginal
-            : GlowSquidMotionStyleSmooth;
-        self.angleEnabled = [defaults boolForKey:@"AngleEnabled"];
-        self.invertHorizontal = [defaults boolForKey:@"InvertHorizontal"];
-        self.invertVertical = [defaults boolForKey:@"InvertVertical"];
+        self.preferences = defaults;
+        [self readPreferences];
         self.atlas = [[NSImage alloc] initWithContentsOfURL:[bundle URLForResource:@"squids" withExtension:@"png"]];
         // The original PNG is tagged at 96 DPI. Normalize its AppKit point size
         // to its pixel dimensions so each 64x64 atlas cell crops exactly.
@@ -140,25 +195,37 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (void)seedSquidsForSize:(NSSize)size {
     [self.squids removeAllObjects];
-    CGFloat areaScale = MAX(0.65, MIN(1.65, sqrt((size.width * size.height) / (1920.0 * 1080.0))));
-    NSUInteger count = (NSUInteger)lrint((CGFloat)self.baseSquidCount * areaScale);
-    for (NSUInteger i = 0; i < count; i++) {
+    [self reconcileSchool:size];
+}
+
+- (void)reconcileSchool:(NSSize)size {
+    if (size.width <= 0 || size.height <= 0) return;
+    CGFloat areaScale = MAX(0.65, MIN(1.65, sqrt(size.width * size.height / (1920.0 * 1080.0))));
+    NSUInteger count = (NSUInteger)lrint(self.baseSquidCount * areaScale);
+    while (self.squids.count > count) [self.squids removeLastObject];
+    for (GlowSquidParticle *squid in self.squids) [self updateSize:squid forSize:size];
+    while (self.squids.count < count) {
         GlowSquidParticle *squid = [[GlowSquidParticle alloc] init];
         [self randomizeSquid:squid forSize:size entering:NO];
         [self.squids addObject:squid];
     }
+    self.needsDepthSort = YES;
+}
+
+// Changing displays or dragging the size slider preserves each swimmer's depth.
+- (void)updateSize:(GlowSquidParticle *)squid forSize:(NSSize)size {
+    CGFloat shortSide = MIN(size.width, size.height);
+    CGFloat depth = squid.depth;
+    CGFloat visualDepth = depth - 0.10 * pow(depth, 6.0);
+    CGFloat side = 24.0 + visualDepth * shortSide * self.maximumSquidSizePercent / 100.0;
+    squid.size = squid.rainbow ? MAX(side * 1.15, shortSide * 0.065) : side;
 }
 
 - (void)randomizeSquid:(GlowSquidParticle *)squid forSize:(NSSize)size entering:(BOOL)entering {
     CGFloat depth = pow([self randomUnit], 1.55);
     squid.depth = depth;
-    // Compress only the extreme foreground end of the curve. Tiny and medium
-    // squids are effectively unchanged; the largest possible variable-size
-    // component is reduced by 10% (about 7% of total size at 720p).
-    CGFloat visualDepth = depth - 0.10 * pow(depth, 6.0);
-    squid.size = 24.0 + visualDepth * MIN(size.width, size.height) * (self.maximumSquidSizePercent / 100.0);
+    self.needsDepthSort = YES;
     squid.speed = 26.0 + depth * 94.0;
-    squid.drift = ([self randomUnit] - 0.5) * (8.0 + depth * 18.0);
     squid.phase = [self randomUnit] * 10.0;
     squid.wave = [self randomUnit] * M_PI * 2.0;
     // Original mode keeps these values for the full pass. Animation timing
@@ -177,7 +244,8 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     squid.strokeDistance = MIN(size.width, size.height)
         * (minimumStrokeFraction + [self randomUnit] * (maximumStrokeFraction - minimumStrokeFraction));
     uint32_t rainbowDenominator = (uint32_t)MIN(MAX(self.rainbowSquidChanceDenominator, 1), UINT32_MAX);
-    squid.rainbow = self.rainbowEnabled && arc4random_uniform(rainbowDenominator) == 0;
+    BOOL sample = self.settingsPreviewOnly && (self.squids.count == 0 || squid == self.squids.firstObject);
+    squid.rainbow = self.rainbowEnabled && (sample || arc4random_uniform(rainbowDenominator) == 0);
     uint32_t regularDenominator = (uint32_t)MIN(MAX(self.regularSquidChanceDenominator, 1), UINT32_MAX);
     squid.regular = !squid.rainbow && arc4random_uniform(regularDenominator) == 0;
     if (squid.rainbow) {
@@ -185,7 +253,13 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
         // is wider, and both motion styles run it at 55% of normal speed.
         squid.speed *= 0.55;
         squid.animationRate *= 0.55;
-        squid.size = MAX(squid.size * 1.15, MIN(size.width, size.height) * 0.065);
+    }
+    [self updateSize:squid forSize:size];
+    if (!entering && self.settingsPreviewOnly) {
+        // The small preview should start with visible sprites, including its sample.
+        squid.x = [self randomUnit] * MAX(0, size.width - squid.size);
+        squid.y = [self randomUnit] * MAX(0, size.height - squid.size);
+        return;
     }
     if (!entering) {
         squid.x = [self randomUnit] * (size.width + squid.size * 2.0) - squid.size;
@@ -210,6 +284,7 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 - (void)setFrameSize:(NSSize)newSize {
     NSSize oldSize = self.frame.size;
     [super setFrameSize:newSize];
+    if (!self.squids || NSEqualSizes(newSize, oldSize) || newSize.width <= 0 || newSize.height <= 0) return;
     if (oldSize.width <= 0.0 || oldSize.height <= 0.0) {
         // Golden Gate's full-screen host initializes legacy savers at 0x0,
         // then supplies the display size. Spawn only after that real size exists.
@@ -217,17 +292,80 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     } else {
         CGFloat sx = newSize.width / oldSize.width;
         CGFloat sy = newSize.height / oldSize.height;
+        CGFloat strokeScale = MIN(newSize.width, newSize.height) / MIN(oldSize.width, oldSize.height);
         for (GlowSquidParticle *squid in self.squids) {
             squid.x *= sx;
             squid.y *= sy;
-            squid.strokeDistance *= MIN(sx, sy);
+            squid.strokeDistance *= strokeScale;
         }
+        [self reconcileSchool:newSize];
     }
 }
 
 - (void)startAnimation {
+    if (!self.settingsPreviewOnly) {
+        [self reloadPlaybackPreferences];
+        self.scene = nil;
+        self.deepSeed = ((uint64_t)arc4random() << 32) | arc4random();
+    }
     self.lastFrameTime = CACurrentMediaTime();
     [super startAnimation];
+}
+
+- (void)reloadPlaybackPreferences {
+    self.lastPreferenceRefresh = CACurrentMediaTime();
+    [self.preferences synchronize];
+    [self readPreferences];
+}
+
+- (void)readPreferences {
+    ScreenSaverDefaults *defaults = self.preferences;
+    BOOL oldRainbow = self.rainbowEnabled;
+    NSInteger oldRainbowChance = self.rainbowSquidChanceDenominator;
+    NSInteger oldRegularChance = self.regularSquidChanceDenominator;
+    self.spaceOptions = [[GSSpaceOptions alloc] initWithValues:[defaults dictionaryForKey:@"SpaceOptions"]];
+    self.backgroundStyle = MIN(MAX([defaults integerForKey:@"BackgroundStyle"], 0), GlowSquidEnvironmentPlanets);
+    self.effectInForeground = [defaults boolForKey:@"EffectInForeground"];
+    self.backgroundOpacity = MIN(MAX([defaults doubleForKey:@"BackgroundOpacity"], 0), 1);
+    self.waterTileSize = MIN(MAX([defaults doubleForKey:@"WaterTileSize"], 20), 240);
+    self.backgroundColor = [NSColor colorWithSRGBRed:MIN(MAX([defaults doubleForKey:@"BackgroundRed"], 0), 1)
+        green:MIN(MAX([defaults doubleForKey:@"BackgroundGreen"], 0), 1)
+        blue:MIN(MAX([defaults doubleForKey:@"BackgroundBlue"], 0), 1) alpha:1];
+    self.rainbowSquidChanceDenominator = MAX(1, [defaults integerForKey:@"RainbowSquidChanceDenominator"]);
+    self.rainbowEnabled = [defaults boolForKey:@"RainbowEnabled"];
+    NSInteger count = MIN(MAX([defaults integerForKey:@"SquidCount"], 4), 40);
+    CGFloat maximumSize = MIN(MAX([defaults doubleForKey:@"MaximumSquidSizePercent"], 8), 18);
+    BOOL rebuild = count != self.baseSquidCount || fabs(maximumSize - self.maximumSquidSizePercent) > 0.01;
+    self.baseSquidCount = count;
+    self.maximumSquidSizePercent = maximumSize;
+    CGFloat oldSpeed = self.speedPercent;
+    GlowSquidMotionStyle oldStyle = self.motionStyle;
+    self.speedPercent = MIN(MAX([defaults doubleForKey:@"SpeedPercent"], 40), 160);
+    self.motionStyle = [defaults integerForKey:@"MotionStyle"] == GlowSquidMotionStyleOriginal
+        ? GlowSquidMotionStyleOriginal : GlowSquidMotionStyleSmooth;
+    self.regularSquidChanceDenominator = MAX(1, [defaults integerForKey:@"RegularSquidChanceDenominator"]);
+    self.angleEnabled = [defaults boolForKey:@"AngleEnabled"];
+    self.invertHorizontal = [defaults boolForKey:@"InvertHorizontal"];
+    self.invertVertical = [defaults boolForKey:@"InvertVertical"];
+    if (self.squids.count == 0) return;
+    if (oldRainbow != self.rainbowEnabled || oldRegularChance != self.regularSquidChanceDenominator ||
+        (self.rainbowEnabled && oldRainbowChance != self.rainbowSquidChanceDenominator)) {
+        [self seedSquidsForSize:self.bounds.size];
+    } else {
+        [self preservePhaseFromSpeed:oldSpeed style:oldStyle];
+        if (rebuild) [self reconcileSchool:self.bounds.size];
+    }
+}
+
+- (void)preservePhaseFromSpeed:(CGFloat)oldSpeed style:(GlowSquidMotionStyle)oldStyle {
+    if (oldSpeed != self.speedPercent || oldStyle != self.motionStyle) {
+        for (GlowSquidParticle *squid in self.squids) {
+            CGFloat oldRate = oldStyle == GlowSquidMotionStyleOriginal ? squid.animationRate * oldSpeed / 100 : 0.75 * (squid.rainbow ? 0.55 : 1);
+            CGFloat newRate = self.motionStyle == GlowSquidMotionStyleOriginal ? squid.animationRate * self.speedPercent / 100 : 0.75 * (squid.rainbow ? 0.55 : 1);
+            CGFloat phase = fmod(squid.phase / 10 + self.elapsed * (oldRate - newRate), 1);
+            squid.phase = (phase < 0 ? phase + 1 : phase) * 10;
+        }
+    }
 }
 
 - (CGFloat)strokeDeltaForSquid:(GlowSquidParticle *)squid
@@ -246,10 +384,17 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (void)animateOneFrame {
     NSTimeInterval now = CACurrentMediaTime();
+    // Apple's miniature preview can stay alive after the Options sheet closes.
+    // Also refresh running playback, since another host may save preferences.
+    if (!self.settingsPreviewOnly && now - self.lastPreferenceRefresh >= 1.0) {
+        [self reloadPlaybackPreferences];
+    }
     NSTimeInterval delta = self.lastFrameTime > 0.0 ? MIN(now - self.lastFrameTime, 0.1) : self.animationTimeInterval;
     self.lastFrameTime = now;
     NSTimeInterval previousElapsed = self.elapsed;
     self.elapsed += delta;
+    if (self.backgroundStyle == GlowSquidEnvironmentPlanets)
+        [self.scene advance:delta size:self.bounds.size options:self.spaceOptions];
 
     NSSize size = self.bounds.size;
     CGFloat speedScale = self.speedPercent / 100.0;
@@ -297,21 +442,144 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)drawBackground:(NSRect)dirtyRect {
-    [[NSColor blackColor] setFill];
-    NSRectFill(dirtyRect);
-    if (self.backgroundOpacity <= 0) return;
-    if (self.backgroundStyle == 0) {
-        [[self.backgroundColor colorWithAlphaComponent:self.backgroundOpacity] setFill];
-        NSRectFillUsingOperation(dirtyRect, NSCompositingOperationSourceOver);
+    if (self.backgroundStyle == GlowSquidEnvironmentSolid && self.backgroundOpacity > 0) {
+        // A solid color over opaque black can be composited once per frame.
+        NSColor *color = [self.backgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        CGFloat alpha = self.backgroundOpacity;
+        [[NSColor colorWithSRGBRed:color.redComponent * alpha green:color.greenComponent * alpha
+                              blue:color.blueComponent * alpha alpha:1] setFill];
+        NSRectFill(dirtyRect);
         return;
     }
+    [[NSColor blackColor] setFill];
+    NSRectFill(dirtyRect);
+    if (!self.effectInForeground && self.backgroundOpacity > 0) [self drawEnvironment:dirtyRect];
+}
+
+- (void)drawDeepParticles:(NSRect)dirtyRect {
+    NSSize size = self.bounds.size;
+    NSUInteger count = [self environmentParticleCount];
+    CGFloat pointScale = MAX(0.6, MIN(1.5, MIN(size.width, size.height) / 720.0));
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
+    CGContextSetBlendMode(context, kCGBlendModeNormal);
+    for (NSUInteger i = 0; i < count; i++) {
+        uint64_t slot = self.deepSeed + i * 23;
+        NSTimeInterval lifetime = 4.0 + DeepRandom(slot) * 5.0;
+        NSTimeInterval time = self.elapsed + DeepRandom(slot + 1) * lifetime;
+        uint64_t generation = (uint64_t)floor(time / lifetime);
+        CGFloat phase = fmod(time, lifetime) / lifetime;
+        uint64_t seed = slot + generation * 997;
+        CGFloat fade = sin(phase * M_PI);
+        CGFloat alpha = fade * fade * (0.25 + DeepRandom(seed + 2) * 0.65) * self.backgroundOpacity;
+        CGFloat side = (1.0 + DeepRandom(seed + 3) * 1.7) * pointScale;
+        CGFloat x = DeepRandom(seed + 4) * size.width;
+        CGFloat y = DeepRandom(seed + 5) * size.height + (phase - 0.5) * 5 * pointScale;
+        NSRect particle = NSMakeRect(round(x), round(y), side, side);
+        if (!NSIntersectsRect(NSInsetRect(particle, -side, -side), dirtyRect)) continue;
+        CGContextSetAlpha(context, alpha * 0.10);
+        CGContextFillRect(context, NSRectToCGRect(NSInsetRect(particle, -side, -side)));
+        CGContextSetAlpha(context, alpha);
+        CGContextFillRect(context, NSRectToCGRect(particle));
+    }
+    CGContextRestoreGState(context);
+}
+
+- (NSUInteger)environmentParticleCount {
+    CGFloat spacing = MAX(20, self.waterTileSize);
+    // Ease into the drawing budget so dense settings still differ on large screens.
+    CGFloat requested = self.bounds.size.width * self.bounds.size.height * 0.65 / (spacing * spacing);
+    if (requested > 1200) requested = 2400 - 1440000 / requested;
+    return (NSUInteger)MAX(1, ceil(requested));
+}
+
+- (void)drawRain:(NSRect)dirtyRect {
+    NSSize size = self.bounds.size;
+    CGFloat pointScale = MAX(0.6, MIN(1.5, MIN(size.width, size.height) / 720.0));
+    NSUInteger count = [self environmentParticleCount];
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
+    CGContextSetBlendMode(context, kCGBlendModeNormal);
+    for (NSUInteger i = 0; i < count; i++) {
+        uint64_t slot = self.deepSeed + i * 31;
+        CGFloat length = (7 + DeepRandom(slot + 1) * 12) * pointScale;
+        CGFloat speed = (110 + DeepRandom(slot + 2) * 150) * pointScale;
+        CGFloat fallDistance = size.height + length;
+        CGFloat traveled = self.elapsed * speed + DeepRandom(slot + 3) * fallDistance;
+        uint64_t generation = (uint64_t)floor(traveled / fallDistance);
+        CGFloat y = size.height - fmod(traveled, fallDistance);
+        CGFloat x = DeepRandom(slot + generation * 997 + 4) * size.width;
+        CGFloat alpha = self.backgroundOpacity * (0.30 + DeepRandom(slot + 5) * 0.55);
+        NSRect streak = NSMakeRect(round(x), round(y), MAX(1, pointScale), length);
+        if (!NSIntersectsRect(streak, dirtyRect)) continue;
+        CGContextSetAlpha(context, alpha * 0.20);
+        CGContextFillRect(context, NSRectToCGRect(streak));
+        CGContextSetAlpha(context, alpha);
+        CGContextFillRect(context, CGRectMake(streak.origin.x, streak.origin.y, streak.size.width, length * 0.3));
+    }
+    CGContextRestoreGState(context);
+}
+
+- (void)drawSnow:(NSRect)dirtyRect {
+    NSSize size = self.bounds.size;
+    if (size.width <= 0 || size.height <= 0) return;
+    CGFloat pointScale = MAX(0.6, MIN(1.5, MIN(size.width, size.height) / 720.0));
+    NSUInteger count = [self environmentParticleCount];
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
+    CGContextSetBlendMode(context, kCGBlendModeNormal);
+    for (NSUInteger i = 0; i < count; i++) {
+        uint64_t slot = self.deepSeed + i * 43;
+        CGFloat depth = DeepRandom(slot + 1);
+        CGFloat side = MAX(1, round((1.5 + depth * 3.0) * pointScale));
+        CGFloat speed = (15 + depth * 33) * pointScale;
+        CGFloat fallDistance = size.height + side * 2;
+        CGFloat traveled = self.elapsed * speed + DeepRandom(slot + 2) * fallDistance;
+        uint64_t generation = (uint64_t)floor(traveled / fallDistance);
+        CGFloat y = size.height + side - fmod(traveled, fallDistance);
+        CGFloat sway = sin(self.elapsed * (0.4 + DeepRandom(slot + 3) * 0.5) + DeepRandom(slot + 4) * M_PI * 2);
+        CGFloat x = DeepRandom(slot + generation * 997 + 5) * size.width + sway * (6 + depth * 14) * pointScale;
+        NSRect flake = NSMakeRect(round(x), round(y), side, side);
+        if (!NSIntersectsRect(NSInsetRect(flake, -1, -1), dirtyRect)) continue;
+        CGFloat alpha = self.backgroundOpacity * (0.35 + depth * 0.55);
+        CGContextSetAlpha(context, alpha);
+        if (side >= 4) {
+            // Tiny crosses give the larger, nearer flakes a pixel-art shape.
+            CGContextFillRect(context, CGRectMake(flake.origin.x + floor(side / 2), flake.origin.y, 1, side));
+            CGContextFillRect(context, CGRectMake(flake.origin.x, flake.origin.y + floor(side / 2), side, 1));
+        } else {
+            CGContextFillRect(context, NSRectToCGRect(flake));
+        }
+    }
+    CGContextRestoreGState(context);
+}
+
+- (void)drawEnvironment:(NSRect)dirtyRect {
+    if (self.backgroundOpacity <= 0) return;
+    if (self.backgroundStyle == GlowSquidEnvironmentDeep) {
+        [self drawDeepParticles:dirtyRect];
+        return;
+    }
+    if (self.backgroundStyle == GlowSquidEnvironmentRain) {
+        [self drawRain:dirtyRect];
+        return;
+    }
+    if (self.backgroundStyle == GlowSquidEnvironmentSnow) {
+        [self drawSnow:dirtyRect];
+        return;
+    }
+    // Only the two water modes can use a cached texture.
+    if (self.backgroundStyle != GlowSquidEnvironmentOldWater && self.backgroundStyle != GlowSquidEnvironmentNewWater) return;
     // Cache one tinted tile per animation frame; no pixel processing per tick.
-    if (!self.waterPatterns || self.cachedWaterStyle != self.backgroundStyle
+    if (!self.waterFrames || self.cachedWaterStyle != self.backgroundStyle
         || ![self.cachedWaterColor isEqual:self.backgroundColor]) {
-        NSString *name = self.backgroundStyle == 1 ? @"OLD_WATER" : @"NEW_WATER";
+        NSString *name = self.backgroundStyle == GlowSquidEnvironmentOldWater ? @"OLD_WATER" : @"NEW_WATER";
         NSURL *url = [[NSBundle bundleForClass:self.class] URLForResource:name withExtension:@"png"];
         NSBitmapImageRep *source = url ? [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfURL:url]] : nil;
-        NSMutableArray *patterns = [NSMutableArray array];
+        NSMutableArray *frames = [NSMutableArray array];
         NSInteger width = source.pixelsWide;
         // Decode indexed/grayscale PNGs into an explicit RGB bitmap first.
         // AppKit's per-pixel color accessor does not handle every PNG palette.
@@ -322,11 +590,16 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
             CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
             CGContextRef context = CGBitmapContextCreate(decoded.bitmapData, width, source.pixelsHigh,
                 8, decoded.bytesPerRow, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+            if (!context) {
+                CGColorSpaceRelease(space);
+                return;
+            }
             CGContextDrawImage(context, CGRectMake(0, 0, width, source.pixelsHigh), source.CGImage);
             CGContextRelease(context);
             CGColorSpaceRelease(space);
             source = decoded;
         }
+        if (!decoded) return;
         NSColor *tint = [self.backgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
         for (NSInteger frame = 0; width > 0 && frame < source.pixelsHigh / width; frame++) {
             NSBitmapImageRep *tile = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
@@ -342,13 +615,24 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
                     out[3] = pixel[3];
                 }
             }
-            NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(80, 80)];
+            [frames addObject:tile];
+        }
+        self.waterFrames = frames;
+        self.waterPatterns = nil;
+        self.cachedWaterStyle = self.backgroundStyle;
+        self.cachedWaterColor = self.backgroundColor;
+    }
+    // Rescaling tiles reuses the tinted pixels instead of decoding and tinting
+    // the whole animation again on every slider movement.
+    if (!self.waterPatterns || self.cachedWaterTileSize != self.waterTileSize) {
+        NSMutableArray *patterns = [NSMutableArray arrayWithCapacity:self.waterFrames.count];
+        for (NSBitmapImageRep *tile in self.waterFrames) {
+            NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(self.waterTileSize, self.waterTileSize)];
             [image addRepresentation:tile];
             [patterns addObject:[NSColor colorWithPatternImage:image]];
         }
         self.waterPatterns = patterns;
-        self.cachedWaterStyle = self.backgroundStyle;
-        self.cachedWaterColor = self.backgroundColor;
+        self.cachedWaterTileSize = self.waterTileSize;
     }
     if (self.waterPatterns.count == 0) return;
     [NSGraphicsContext saveGraphicsState];
@@ -360,18 +644,32 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [self drawBackground:dirtyRect];
-    if (!self.atlas) {
+    if (self.backgroundStyle == GlowSquidEnvironmentPlanets) {
+        if (!self.scene) self.scene = [[GSSpaceScene alloc] initWithSeed:self.deepSeed];
+        [self.scene advance:0 size:self.bounds.size options:self.spaceOptions];
+        [self.scene drawInBounds:self.bounds options:self.spaceOptions];
+        if (self.atlas) [self drawSquids:dirtyRect];
         return;
     }
+    [self drawBackground:dirtyRect];
+    if (self.atlas) [self drawSquids:dirtyRect];
+    if (self.effectInForeground && self.backgroundStyle != GlowSquidEnvironmentSolid) [self drawEnvironment:dirtyRect];
+}
+
+- (void)drawSquids:(NSRect)dirtyRect {
 
     NSGraphicsContext.currentContext.imageInterpolation = NSImageInterpolationNone;
-    NSArray<GlowSquidParticle *> *backToFront = [self.squids sortedArrayUsingComparator:^NSComparisonResult(GlowSquidParticle *a, GlowSquidParticle *b) {
-        if (a.size < b.size) return NSOrderedAscending;
-        if (a.size > b.size) return NSOrderedDescending;
-        return NSOrderedSame;
-    }];
-    for (GlowSquidParticle *squid in backToFront) {
+    if (self.needsDepthSort || self.drawOrder.count != self.squids.count) {
+        self.drawOrder = [self.squids sortedArrayUsingComparator:^NSComparisonResult(GlowSquidParticle *a, GlowSquidParticle *b) {
+            if (a.size < b.size) return NSOrderedAscending;
+            if (a.size > b.size) return NSOrderedDescending;
+            return NSOrderedSame;
+        }];
+        self.needsDepthSort = NO;
+    }
+    NSInteger rainbowPhase = ((NSInteger)floor(self.elapsed * 10.0)) % 24;
+    NSDictionary *hints = @{NSImageHintInterpolation: @(NSImageInterpolationNone)};
+    for (GlowSquidParticle *squid in self.drawOrder) {
         CGFloat cyclesPerSecond = self.motionStyle == GlowSquidMotionStyleOriginal
             ? squid.animationRate * (self.speedPercent / 100.0)
             : 0.75 * (squid.rainbow ? 0.55 : 1.0);
@@ -382,12 +680,12 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
             : 0.0;
         NSImage *spriteAtlas = squid.rainbow ? self.rainbowAtlas : self.atlas;
         CGFloat sourceWidth = 64.0;
-        NSInteger rainbowPhase = ((NSInteger)floor(self.elapsed * 10.0)) % 24;
         CGFloat sourceX = squid.rainbow ? rainbowPhase * 64.0 : (squid.regular ? 64.0 : 0.0);
         NSRect source = NSMakeRect(sourceX, (9 - frame) * 64.0, sourceWidth, 64.0);
         NSRect destination = NSMakeRect(round(squid.x), round(squid.y + bob), round(squid.size), round(squid.size));
-        [NSGraphicsContext saveGraphicsState];
+        if (!NSIntersectsRect(destination, dirtyRect)) continue;
         if (self.invertHorizontal || self.invertVertical) {
+            [NSGraphicsContext saveGraphicsState];
             NSAffineTransform *orientation = [NSAffineTransform transform];
             [orientation translateXBy:NSMidX(destination) yBy:NSMidY(destination)];
             [orientation scaleXBy:self.invertHorizontal ? -1.0 : 1.0
@@ -400,9 +698,163 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
                     operation:NSCompositingOperationSourceOver
                      fraction:1.0
                respectFlipped:YES
-                        hints:@{NSImageHintInterpolation: @(NSImageInterpolationNone)}];
-        [NSGraphicsContext restoreGraphicsState];
+                        hints:hints];
+        if (self.invertHorizontal || self.invertVertical) [NSGraphicsContext restoreGraphicsState];
     }
+}
+
+- (void)showSpaceControls:(id)sender {
+    BOOL planets = self.backgroundStylePopup.indexOfSelectedItem == GlowSquidEnvironmentPlanets;
+    BOOL spaceTab = planets && self.spaceTabs.selectedSegment == 1;
+    self.spaceTabs.hidden = !planets;
+    self.spacePanel.hidden = !spaceTab;
+    for (NSView *control in self.squidControls) control.hidden = spaceTab;
+    for (NSView *control in self.standardControls) control.hidden = planets;
+    for (NSView *control in self.spaceControls) control.hidden = !planets;
+    if (!spaceTab) [self.starWell deactivate];
+    if (!planets) [self.skyWell deactivate];
+    if (planets) [self.backgroundColorWell deactivate];
+}
+
+- (void)previewImpact:(id)sender {
+    GoldenGateGlowSquidViewV293 *preview=(GoldenGateGlowSquidViewV293 *)self.settingsPreview;
+    if (!preview.scene) preview.scene = [[GSSpaceScene alloc] initWithSeed:preview.deepSeed];
+    [preview.scene advance:0 size:preview.bounds.size options:preview.spaceOptions];
+    [preview.scene previewImpact];
+    [preview setNeedsDisplay:YES];
+}
+
+- (void)buildSpaceControls:(NSView *)content {
+    self.spaceTabs = [NSSegmentedControl segmentedControlWithLabels:@[@"Squids", @"Planets"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(showSpaceControls:)];
+    self.spaceTabs.frame = NSMakeRect(654, 615, 220, 30);
+    [self.spaceTabs setAccessibilityLabel:@"Customize squids or planets"];
+    self.spacePanel = [[NSView alloc] initWithFrame:NSMakeRect(458, 60, 416, 584)];
+    [content addSubview:self.spacePanel];
+    [content addSubview:self.spaceTabs];
+    NSView *panel = self.spacePanel;
+    NSTextField *(^label)(NSView *, NSString *, CGFloat, CGFloat, CGFloat) =
+        ^NSTextField *(NSView *parent, NSString *text, CGFloat x, CGFloat y, CGFloat width) {
+        NSTextField *l = [NSTextField labelWithString:text];
+        l.frame = NSMakeRect(x,y,width,22);
+        [parent addSubview:l];
+        return l;
+    };
+    NSFont *heading = [NSFont boldSystemFontOfSize:14];
+    label(panel, @"Planets", 0, 557, 160).font = heading;
+    label(panel, @"Direction", 0, 504, 120);
+    self.orbitPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(138,500,278,30) pullsDown:NO];
+    [self.orbitPopup addItemsWithTitles:@[@"Drift together", @"Random directions"]];
+    self.orbitPopup.target = self;
+    self.orbitPopup.action = @selector(backgroundChanged:);
+    [self.orbitPopup setAccessibilityLabel:@"Planet direction"];
+    [panel addSubview:self.orbitPopup];
+    label(panel, @"On collision", 0, 464, 120);
+    self.collisionPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(138,460,150,30) pullsDown:NO];
+    [self.collisionPopup addItemsWithTitles:@[@"Pass through", @"Bounce", @"Explode"]];
+    self.collisionPopup.target = self;
+    self.collisionPopup.action = @selector(backgroundChanged:);
+    [self.collisionPopup setAccessibilityLabel:@"On collision"];
+    [panel addSubview:self.collisionPopup];
+    self.previewImpactButton = [NSButton buttonWithTitle:@"Preview impact" target:self action:@selector(previewImpact:)];
+    self.previewImpactButton.frame = NSMakeRect(292,459,124,31);
+    [panel addSubview:self.previewImpactButton];
+    self.orbitHint = label(panel, @"", 0, 433, 416);
+    self.orbitHint.textColor = NSColor.secondaryLabelColor;
+    self.orbitHint.font = [NSFont systemFontOfSize:11];
+    NSBox *line = [[NSBox alloc] initWithFrame:NSMakeRect(0,294,416,1)];
+    line.boxType=NSBoxSeparator;
+    [panel addSubview:line];
+    label(panel, @"Stars", 0, 252, 180).font = heading;
+    label(panel, @"Star color", 0, 125, 123);
+    self.starWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(338,122,78,28)];
+    self.starWell.target=self;
+    self.starWell.action=@selector(backgroundChanged:);
+    [self.starWell setAccessibilityLabel:@"Star color"];
+    [panel addSubview:self.starWell];
+    self.meteorButton=[NSButton checkboxWithTitle:@"Occasional meteors" target:self action:@selector(backgroundChanged:)];
+    self.meteorButton.frame=NSMakeRect(0,65,416,26);
+    [panel addSubview:self.meteorButton];
+    NSTextField *note=label(panel, @"Small streaks of light cross the sky about once a minute.",0,39,416);
+    note.textColor=NSColor.secondaryLabelColor;
+    note.font=[NSFont systemFontOfSize:11];
+
+    NSTextField *sky=label(content, @"Sky",268,166,65);
+    self.skyWell=[[NSColorWell alloc] initWithFrame:self.backgroundColorWell.frame];
+    self.skyWell.target=self;
+    self.skyWell.action=@selector(backgroundChanged:);
+    [self.skyWell setAccessibilityLabel:@"Sky color"];
+    [content addSubview:self.skyWell];
+    NSMutableArray *left=[NSMutableArray arrayWithObjects:sky,self.skyWell,nil];
+    NSMutableArray *sliders=[NSMutableArray array], *values=[NSMutableArray array];
+    NSArray *titles=@[@"Planet opacity",@"Drift speed",@"Planet frequency",@"Average size",@"Star count",@"Brightness"];
+    CGFloat rows[]={130,96,389,344,212,167};
+    NSInteger lo[]={0,0,1,60,0,0}, hi[]={100,300,8,140,1600,100};
+    for (NSInteger i=0;i<6;i++) {
+        NSView *parent=i<2 ? content : panel;
+        CGFloat x=i<2 ? 26 : 0, y=rows[i];
+        NSTextField *title=label(parent,titles[i],x,y+1,135);
+        NSSlider *slider=[NSSlider sliderWithValue:lo[i] minValue:lo[i] maxValue:hi[i] target:self action:@selector(backgroundChanged:)];
+        slider.frame=NSMakeRect(i<2 ? 145 : 140,y,i<2 ? 206 : 211,26);
+        slider.continuous=YES;
+        [slider setAccessibilityLabel:titles[i]];
+        [parent addSubview:slider];
+        NSTextField *value=label(parent,@"",355,y+2,61);
+        value.alignment=NSTextAlignmentRight;
+        value.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
+        [sliders addObject:slider];
+        [values addObject:value];
+        if (i<2) [left addObjectsFromArray:@[title,slider,value]];
+    }
+    NSTextField *rateHint=label(panel, @"Approximate arrivals per five minutes. Pausing drift pauses arrivals.",0,310,416);
+    rateHint.font=[NSFont systemFontOfSize:11];
+    rateHint.textColor=NSColor.secondaryLabelColor;
+    self.spaceSliders=sliders;
+    self.spaceLabels=values;
+    self.spaceControls=left;
+}
+
+- (void)loadSpaceOptions:(GSSpaceOptions *)o {
+    self.skyWell.color=o.skyColor;
+    self.starWell.color=o.starColor;
+    [self.orbitPopup selectItemAtIndex:o.motion==GSOrbitTogether ? 0 : 1];
+    [self.collisionPopup selectItemAtIndex:MAX(0,o.motion-GSOrbitIndependent)];
+    self.meteorButton.state=o.meteors;
+    NSInteger values[]={o.opacity,o.speed,o.frequency,o.scale,o.stars,o.brightness};
+    for (NSUInteger i=0;i<self.spaceSliders.count;i++) self.spaceSliders[i].integerValue=values[i];
+    self.spaceTabs.selectedSegment=self.backgroundStylePopup.indexOfSelectedItem==GlowSquidEnvironmentPlanets ? 1 : 0;
+}
+
+- (void)updateSpaceOptions:(GSSpaceOptions *)o {
+    BOOL random=self.orbitPopup.indexOfSelectedItem==1;
+    self.collisionPopup.enabled=random;
+    if (!random) [self.collisionPopup selectItemAtIndex:0];
+    o.motion=random ? GSOrbitIndependent+self.collisionPopup.indexOfSelectedItem : GSOrbitTogether;
+    self.previewImpactButton.hidden = o.motion!=GSOrbitExplode;
+    self.orbitHint.stringValue=!random ? @"Choose random directions to enable collisions." :
+        o.motion==GSOrbitExplode ? @"Planets break apart on contact. Rings pass through." :
+        o.motion==GSOrbitBounce ? @"Planets bounce off one another. Rings pass through." :
+        @"Planets pass each other without changing course.";
+    o.meteors=self.meteorButton.state==NSControlStateValueOn;
+    o.skyColor=[[self.skyWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1];
+    o.starColor=[[self.starWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1];
+    for (NSUInteger i=0;i<self.spaceSliders.count;i++) {
+        NSInteger v=lrint(self.spaceSliders[i].doubleValue);
+        self.spaceLabels[i].stringValue=[NSString stringWithFormat:@"%ld%@",(long)v,(i==2 || i==4) ? @"" : @"%"];
+    }
+    o.opacity=lrint(self.spaceSliders[0].doubleValue);
+    o.speed=lrint(self.spaceSliders[1].doubleValue);
+    o.frequency=lrint(self.spaceSliders[2].doubleValue);
+    o.scale=lrint(self.spaceSliders[3].doubleValue);
+    o.stars=lrint(self.spaceSliders[4].doubleValue);
+    o.brightness=lrint(self.spaceSliders[5].doubleValue);
+    [self showSpaceControls:nil];
+}
+
+- (void)closeColorWells {
+    [self.backgroundColorWell deactivate];
+    [self.skyWell deactivate];
+    [self.starWell deactivate];
 }
 
 - (NSWindow *)configureSheet {
@@ -412,12 +864,12 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
         return self.settingsSheet;
     }
 
-    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 900, 680)];
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 900, 668)];
     content.wantsLayer = YES;
     content.layer.backgroundColor = [NSColor colorWithWhite:0.145 alpha:1.0].CGColor;
     self.settingsViewController = [[NSViewController alloc] init];
     self.settingsViewController.view = content;
-    self.settingsSheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 900, 680)
+    self.settingsSheet = [[NSWindow alloc] initWithContentRect:content.bounds
                                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];
@@ -425,102 +877,97 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     self.settingsSheet.delegate = self;
     self.settingsSheet.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     self.settingsSheet.title = @"Glow Squids";
-    self.settingsSheet.styleMask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable;
     self.settingsSheet.releasedWhenClosed = NO;
-    self.settingsSheet.level = NSFloatingWindowLevel;
-    [self.settingsSheet setContentSize:NSMakeSize(900, 680)];
     [self.settingsSheet center];
 
     NSTextField *brandTitle = [NSTextField labelWithString:@"Glow Squids"];
-    brandTitle.frame = NSMakeRect(26, 630, 390, 30);
+    brandTitle.frame = NSMakeRect(26, 618, 390, 30);
     brandTitle.font = [NSFont boldSystemFontOfSize:21.0];
     [content addSubview:brandTitle];
 
-    NSTextField *brandSubtitle = [NSTextField labelWithString:@"Classic Minecraft Plus! motion, rebuilt for macOS."];
-    brandSubtitle.frame = NSMakeRect(26, 606, 390, 20);
+    NSTextField *brandSubtitle = [NSTextField labelWithString:@"Live preview  ·  Save to apply your changes"];
+    brandSubtitle.frame = NSMakeRect(26, 596, 390, 20);
     brandSubtitle.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
     brandSubtitle.textColor = NSColor.secondaryLabelColor;
     [content addSubview:brandSubtitle];
 
-    NSView *previewFrame = [[NSView alloc] initWithFrame:NSMakeRect(26, 373, 390, 219)];
+    NSView *previewFrame = [[NSView alloc] initWithFrame:NSMakeRect(26, 390, 390, 196)];
     previewFrame.wantsLayer = YES;
     previewFrame.layer.backgroundColor = NSColor.blackColor.CGColor;
     previewFrame.layer.borderColor = NSColor.separatorColor.CGColor;
     previewFrame.layer.borderWidth = 1.0;
-    previewFrame.layer.cornerRadius = 3.0;
+    previewFrame.layer.cornerRadius = 8.0;
     previewFrame.layer.masksToBounds = YES;
     [content addSubview:previewFrame];
 
-    GoldenGateGlowSquidViewV28 *preview = [[GoldenGateGlowSquidViewV28 alloc]
-        initWithFrame:NSMakeRect(1, 1, 388, 217) isPreview:YES];
+    GoldenGateGlowSquidViewV293 *preview = [[GoldenGateGlowSquidViewV293 alloc]
+        initWithFrame:NSMakeRect(1, 1, 388, 194) isPreview:YES];
     preview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [previewFrame addSubview:preview];
     self.settingsPreview = preview;
+    preview.settingsPreviewOnly = YES;
+    [preview seedSquidsForSize:preview.bounds.size];
     [preview startAnimation];
 
-    NSTextField *previewCaption = [NSTextField labelWithString:@"Live preview  •  changes apply when saved"];
-    previewCaption.frame = NSMakeRect(26, 346, 390, 20);
-    previewCaption.font = [NSFont systemFontOfSize:11.0];
-    previewCaption.textColor = NSColor.secondaryLabelColor;
-    [content addSubview:previewCaption];
-
     NSTextField *motionTitle = [NSTextField labelWithString:@"Movement"];
-    motionTitle.frame = NSMakeRect(26, 318, 390, 24);
+    motionTitle.frame = NSMakeRect(26, 355, 390, 24);
     motionTitle.font = [NSFont boldSystemFontOfSize:14.0];
     [content addSubview:motionTitle];
 
     self.smoothMotionButton = [NSButton radioButtonWithTitle:@"Smooth" target:self action:@selector(motionButtonChanged:)];
     self.smoothMotionButton.tag = GlowSquidMotionStyleSmooth;
-    self.smoothMotionButton.frame = NSMakeRect(26, 291, 116, 28);
+    self.smoothMotionButton.frame = NSMakeRect(26, 330, 116, 28);
     [content addSubview:self.smoothMotionButton];
 
     self.originalMotionButton = [NSButton radioButtonWithTitle:@"Original" target:self action:@selector(motionButtonChanged:)];
     self.originalMotionButton.tag = GlowSquidMotionStyleOriginal;
-    self.originalMotionButton.frame = NSMakeRect(156, 291, 116, 28);
+    self.originalMotionButton.frame = NSMakeRect(156, 330, 116, 28);
     [content addSubview:self.originalMotionButton];
     [self updateMotionButtons:self.motionStyle];
 
-    NSTextField *motionHint = [NSTextField labelWithString:@"Original pauses while animating, then makes a quick swim stroke."];
-    motionHint.frame = NSMakeRect(26, 270, 390, 20);
+    NSTextField *motionHint = [NSTextField labelWithString:@"Original moves in bursts. Smooth glides continuously."];
+    motionHint.frame = NSMakeRect(26, 309, 390, 20);
     motionHint.textColor = NSColor.secondaryLabelColor;
     motionHint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:motionHint];
 
     NSTextField *directionTitle = [NSTextField labelWithString:@"Direction"];
-    directionTitle.frame = NSMakeRect(26, 243, 390, 24);
+    directionTitle.frame = NSMakeRect(26, 278, 390, 24);
     directionTitle.font = [NSFont boldSystemFontOfSize:14.0];
     [content addSubview:directionTitle];
 
-    self.angleButton = [NSButton checkboxWithTitle:@"Move diagonally down-left" target:self action:@selector(settingsControlChanged:)];
-    self.angleButton.frame = NSMakeRect(26, 216, 260, 28);
+    self.angleButton = [NSButton checkboxWithTitle:@"Move diagonally" target:self action:@selector(settingsControlChanged:)];
+    self.angleButton.toolTip = @"Adds vertical travel. The invert controls choose left/right and up/down.";
+    self.angleButton.frame = NSMakeRect(26, 253, 260, 28);
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.angleButton];
 
     self.invertHorizontalButton = [NSButton checkboxWithTitle:@"Invert left/right" target:self action:@selector(settingsControlChanged:)];
-    self.invertHorizontalButton.frame = NSMakeRect(26, 189, 170, 28);
+    self.invertHorizontalButton.frame = NSMakeRect(26, 226, 170, 28);
     self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.invertHorizontalButton];
 
     self.invertVerticalButton = [NSButton checkboxWithTitle:@"Invert up/down" target:self action:@selector(settingsControlChanged:)];
-    self.invertVerticalButton.frame = NSMakeRect(215, 189, 170, 28);
+    self.invertVerticalButton.frame = NSMakeRect(215, 226, 170, 28);
     self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.invertVerticalButton];
 
-    NSBox *divider = [[NSBox alloc] initWithFrame:NSMakeRect(432, 70, 1, 590)];
+    NSBox *divider = [[NSBox alloc] initWithFrame:NSMakeRect(436, 64, 1, 581)];
     divider.boxType = NSBoxSeparator;
     [content addSubview:divider];
 
-    NSTextField *appearanceTitle = [NSTextField labelWithString:@"Appearance & Motion"];
-    appearanceTitle.frame = NSMakeRect(458, 630, 416, 24);
+    NSUInteger squidStart = content.subviews.count;
+    NSTextField *appearanceTitle = [NSTextField labelWithString:@"Squids"];
+    appearanceTitle.frame = NSMakeRect(458, 617, 160, 24);
     appearanceTitle.font = [NSFont boldSystemFontOfSize:14.0];
     [content addSubview:appearanceTitle];
 
     NSTextField *countTitle = [NSTextField labelWithString:@"Number of squids"];
-    countTitle.frame = NSMakeRect(458, 594, 320, 22);
+    countTitle.frame = NSMakeRect(458, 580, 320, 22);
     countTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     [content addSubview:countTitle];
 
-    self.countSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 561, 352, 26)];
+    self.countSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 551, 352, 26)];
     self.countSlider.minValue = 4;
     self.countSlider.maxValue = 40;
     self.countSlider.integerValue = self.baseSquidCount;
@@ -528,208 +975,251 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     self.countSlider.target = self;
     self.countSlider.action = @selector(countSliderChanged:);
     self.countSlider.toolTip = @"Number of squids at 1920 by 1080";
+    [self.countSlider setAccessibilityLabel:@"Number of squids"];
     [content addSubview:self.countSlider];
 
     self.countValueLabel = [NSTextField labelWithString:@""];
-    self.countValueLabel.frame = NSMakeRect(820, 563, 54, 22);
+    self.countValueLabel.frame = NSMakeRect(820, 553, 54, 22);
     self.countValueLabel.alignment = NSTextAlignmentRight;
     self.countValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
     self.countValueLabel.integerValue = self.baseSquidCount;
     [content addSubview:self.countValueLabel];
 
-    NSTextField *countHint = [NSTextField labelWithString:@"Default: 7. The count scales automatically for the display size."];
-    countHint.frame = NSMakeRect(458, 538, 416, 18);
+    NSTextField *countHint = [NSTextField labelWithString:@"The count scales with your display. The default is 15 at 1080p."];
+    countHint.frame = NSMakeRect(458, 529, 416, 18);
     countHint.textColor = NSColor.secondaryLabelColor;
     countHint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:countHint];
 
     NSTextField *sizeTitle = [NSTextField labelWithString:@"Maximum squid size"];
-    sizeTitle.frame = NSMakeRect(458, 501, 320, 22);
+    sizeTitle.frame = NSMakeRect(458, 493, 320, 22);
     sizeTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     [content addSubview:sizeTitle];
 
-    self.sizeSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 468, 352, 26)];
+    self.sizeSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 464, 352, 26)];
     self.sizeSlider.minValue = 8.0;
     self.sizeSlider.maxValue = 18.0;
     self.sizeSlider.doubleValue = self.maximumSquidSizePercent;
     self.sizeSlider.continuous = YES;
     self.sizeSlider.target = self;
     self.sizeSlider.action = @selector(sizeSliderChanged:);
+    [self.sizeSlider setAccessibilityLabel:@"Maximum squid size in percent"];
     [content addSubview:self.sizeSlider];
 
     self.sizeValueLabel = [NSTextField labelWithString:@""];
-    self.sizeValueLabel.frame = NSMakeRect(812, 470, 62, 22);
+    self.sizeValueLabel.frame = NSMakeRect(812, 466, 62, 22);
     self.sizeValueLabel.alignment = NSTextAlignmentRight;
     self.sizeValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
     [self updateSizeValueLabel:self.maximumSquidSizePercent];
     [content addSubview:self.sizeValueLabel];
 
-    NSTextField *sizeHint = [NSTextField labelWithString:@"Default: 9.0%."];
-    sizeHint.frame = NSMakeRect(458, 445, 416, 18);
+    NSTextField *sizeHint = [NSTextField labelWithString:@"Adjust the largest squids while keeping distant ones small."];
+    sizeHint.frame = NSMakeRect(458, 442, 416, 18);
     sizeHint.textColor = NSColor.secondaryLabelColor;
     sizeHint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:sizeHint];
 
     NSTextField *speedTitle = [NSTextField labelWithString:@"Speed"];
-    speedTitle.frame = NSMakeRect(458, 408, 320, 22);
+    speedTitle.frame = NSMakeRect(458, 406, 320, 22);
     speedTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     [content addSubview:speedTitle];
 
-    self.speedSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 375, 352, 26)];
+    self.speedSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(458, 377, 352, 26)];
     self.speedSlider.minValue = 40.0;
     self.speedSlider.maxValue = 160.0;
     self.speedSlider.doubleValue = self.speedPercent;
     self.speedSlider.continuous = YES;
     self.speedSlider.target = self;
     self.speedSlider.action = @selector(speedSliderChanged:);
+    [self.speedSlider setAccessibilityLabel:@"Swim speed in percent"];
     [content addSubview:self.speedSlider];
 
     self.speedValueLabel = [NSTextField labelWithString:@""];
-    self.speedValueLabel.frame = NSMakeRect(812, 377, 62, 22);
+    self.speedValueLabel.frame = NSMakeRect(812, 379, 62, 22);
     self.speedValueLabel.alignment = NSTextAlignmentRight;
     self.speedValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
     [self updateSpeedValueLabel:self.speedPercent];
     [content addSubview:self.speedValueLabel];
 
-    NSTextField *speedHint = [NSTextField labelWithString:@"Default: 70%. Controls Original cadence and Smooth travel speed."];
-    speedHint.frame = NSMakeRect(458, 352, 416, 18);
+    NSTextField *speedHint = [NSTextField labelWithString:@"Controls stroke timing in Original and travel speed in Smooth."];
+    speedHint.frame = NSMakeRect(458, 355, 416, 18);
     speedHint.textColor = NSColor.secondaryLabelColor;
     speedHint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:speedHint];
 
-    NSBox *specialDivider = [[NSBox alloc] initWithFrame:NSMakeRect(458, 328, 416, 1)];
+    NSBox *specialDivider = [[NSBox alloc] initWithFrame:NSMakeRect(458, 333, 416, 1)];
     specialDivider.boxType = NSBoxSeparator;
     [content addSubview:specialDivider];
 
     NSTextField *specialTitle = [NSTextField labelWithString:@"Special Encounters"];
-    specialTitle.frame = NSMakeRect(458, 296, 416, 24);
+    specialTitle.frame = NSMakeRect(458, 295, 416, 24);
     specialTitle.font = [NSFont boldSystemFontOfSize:14.0];
     [content addSubview:specialTitle];
 
     self.rainbowEnableButton = [NSButton checkboxWithTitle:@"Enable rainbow squid" target:self action:@selector(rainbowEnableChanged:)];
-    self.rainbowEnableButton.frame = NSMakeRect(458, 263, 250, 28);
+    self.rainbowEnableButton.frame = NSMakeRect(458, 259, 250, 28);
     self.rainbowEnableButton.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     self.rainbowEnableButton.state = self.rainbowEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.rainbowEnableButton];
 
-    NSTextField *rainbowPrefix = [NSTextField labelWithString:@"Approximately 1 in"];
-    rainbowPrefix.frame = NSMakeRect(458, 230, 126, 24);
+    NSTextField *rainbowPrefix = [NSTextField labelWithString:@"About 1 in"];
+    rainbowPrefix.frame = NSMakeRect(458, 224, 126, 24);
     [content addSubview:rainbowPrefix];
 
-    self.rainbowChanceField = [[NSTextField alloc] initWithFrame:NSMakeRect(584, 228, 112, 26)];
+    self.rainbowChanceField = [[GlowSquidChanceField alloc] initWithFrame:NSMakeRect(584, 222, 112, 26)];
+    ((GlowSquidChanceField *)self.rainbowChanceField).fallbackDenominator = 1000000;
     self.rainbowChanceField.integerValue = self.rainbowSquidChanceDenominator;
     self.rainbowChanceField.alignment = NSTextAlignmentRight;
     self.rainbowChanceField.target = self;
     self.rainbowChanceField.delegate = self;
     self.rainbowChanceField.action = @selector(settingsControlChanged:);
+    [self.rainbowChanceField setAccessibilityLabel:@"Rainbow squid chance, one in"];
     [content addSubview:self.rainbowChanceField];
 
-    self.rainbowChanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(701, 228, 20, 26)];
+    self.rainbowChanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(701, 222, 20, 26)];
     self.rainbowChanceStepper.minValue = 1;
     self.rainbowChanceStepper.maxValue = 100000000;
+    self.rainbowChanceStepper.valueWraps = NO;
     self.rainbowChanceStepper.increment = 100000;
     self.rainbowChanceStepper.integerValue = self.rainbowSquidChanceDenominator;
     self.rainbowChanceStepper.target = self;
     self.rainbowChanceStepper.action = @selector(rainbowStepperChanged:);
+    [self.rainbowChanceStepper setAccessibilityLabel:@"Adjust rainbow squid chance"];
     [content addSubview:self.rainbowChanceStepper];
 
-    NSTextField *rainbowSuffix = [NSTextField labelWithString:@"passes is rainbow."];
-    rainbowSuffix.frame = NSMakeRect(729, 230, 145, 24);
+    NSTextField *rainbowSuffix = [NSTextField labelWithString:@"squid passes"];
+    rainbowSuffix.frame = NSMakeRect(729, 224, 145, 24);
     [content addSubview:rainbowSuffix];
 
-    NSTextField *rainbowHint = [NSTextField labelWithString:@"Default: off, 1 in 1,000,000. Enabled previews show one rainbow squid."];
-    rainbowHint.frame = NSMakeRect(458, 204, 416, 18);
+    NSTextField *rainbowHint = [NSTextField labelWithString:@"Enable to preview a rainbow squid. The default is 1 in 1,000,000."];
+    rainbowHint.frame = NSMakeRect(458, 197, 416, 18);
     rainbowHint.textColor = NSColor.secondaryLabelColor;
     rainbowHint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:rainbowHint];
     [self updateRainbowControls];
 
-    NSTextField *title = [NSTextField labelWithString:@"Chance of a regular squid"];
-    title.frame = NSMakeRect(458, 166, 416, 22);
+    NSTextField *title = [NSTextField labelWithString:@"Regular squid"];
+    title.frame = NSMakeRect(458, 157, 416, 22);
     title.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
     [content addSubview:title];
 
-    NSTextField *prefix = [NSTextField labelWithString:@"Approximately 1 in"];
-    prefix.frame = NSMakeRect(458, 133, 126, 24);
+    NSTextField *prefix = [NSTextField labelWithString:@"About 1 in"];
+    prefix.frame = NSMakeRect(458, 122, 126, 24);
     [content addSubview:prefix];
 
-    self.chanceField = [[NSTextField alloc] initWithFrame:NSMakeRect(584, 131, 92, 26)];
+    self.chanceField = [[GlowSquidChanceField alloc] initWithFrame:NSMakeRect(584, 120, 112, 26)];
+    ((GlowSquidChanceField *)self.chanceField).fallbackDenominator = 250;
     self.chanceField.integerValue = self.regularSquidChanceDenominator;
     self.chanceField.alignment = NSTextAlignmentRight;
     self.chanceField.target = self;
     self.chanceField.delegate = self;
     self.chanceField.action = @selector(settingsControlChanged:);
+    [self.chanceField setAccessibilityLabel:@"Regular squid chance, one in"];
     [content addSubview:self.chanceField];
 
-    self.chanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(681, 131, 20, 26)];
+    self.chanceStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(701, 120, 20, 26)];
     self.chanceStepper.minValue = 1;
     self.chanceStepper.maxValue = 1000000;
+    self.chanceStepper.valueWraps = NO;
     self.chanceStepper.increment = 50;
     self.chanceStepper.integerValue = self.regularSquidChanceDenominator;
     self.chanceStepper.target = self;
     self.chanceStepper.action = @selector(stepperChanged:);
+    [self.chanceStepper setAccessibilityLabel:@"Adjust regular squid chance"];
     [content addSubview:self.chanceStepper];
 
-    NSTextField *suffix = [NSTextField labelWithString:@"squid passes is regular."];
-    suffix.frame = NSMakeRect(709, 133, 165, 24);
+    NSTextField *suffix = [NSTextField labelWithString:@"squid passes"];
+    suffix.frame = NSMakeRect(729, 122, 145, 24);
     [content addSubview:suffix];
 
-    NSTextField *hint = [NSTextField labelWithString:@"Default: 250. Higher numbers make regular squids rarer."];
-    hint.frame = NSMakeRect(458, 107, 416, 18);
+    NSTextField *hint = [NSTextField labelWithString:@"Higher numbers make regular squids rarer. The default is 1 in 250."];
+    hint.frame = NSMakeRect(458, 95, 416, 18);
     hint.textColor = NSColor.secondaryLabelColor;
     hint.font = [NSFont systemFontOfSize:11.0];
     [content addSubview:hint];
 
-    NSTextField *backgroundTitle = [NSTextField labelWithString:@"Background"];
-    backgroundTitle.frame = NSMakeRect(26, 158, 200, 22);
+    self.squidControls = [content.subviews subarrayWithRange:NSMakeRange(squidStart, content.subviews.count-squidStart)];
+    NSTextField *backgroundTitle = [NSTextField labelWithString:@"Environment"];
+    backgroundTitle.frame = NSMakeRect(26, 195, 200, 22);
     backgroundTitle.font = [NSFont boldSystemFontOfSize:14];
     [content addSubview:backgroundTitle];
-    self.backgroundStylePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(24, 124, 225, 28) pullsDown:NO];
-    [self.backgroundStylePopup addItemsWithTitles:@[@"Solid Color", @"Old Water", @"New Water"]];
+    self.backgroundStylePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(24, 162, 225, 28) pullsDown:NO];
+    [self.backgroundStylePopup addItemsWithTitles:@[@"Solid Color", @"Old Water", @"New Water", @"Deep", @"Raining", @"Snowing", @"Planets"]];
     self.backgroundStylePopup.target = self;
     self.backgroundStylePopup.action = @selector(backgroundChanged:);
-    [self.backgroundStylePopup setAccessibilityLabel:@"Background style"];
+    [self.backgroundStylePopup setAccessibilityLabel:@"Environment style"];
     [content addSubview:self.backgroundStylePopup];
+    NSUInteger environmentStart = content.subviews.count;
     NSTextField *colorTitle = [NSTextField labelWithString:@"Color"];
-    colorTitle.frame = NSMakeRect(268, 128, 65, 22);
+    colorTitle.frame = NSMakeRect(268, 166, 65, 22);
     [content addSubview:colorTitle];
-    self.backgroundColorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(338, 124, 78, 28)];
+    self.backgroundColorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(338, 162, 78, 28)];
     self.backgroundColorWell.target = self;
     self.backgroundColorWell.action = @selector(backgroundChanged:);
     [self.backgroundColorWell setAccessibilityLabel:@"Background color"];
     [content addSubview:self.backgroundColorWell];
     NSTextField *opacityTitle = [NSTextField labelWithString:@"Opacity"];
-    opacityTitle.frame = NSMakeRect(26, 91, 70, 22);
+    opacityTitle.frame = NSMakeRect(26, 131, 70, 22);
     [content addSubview:opacityTitle];
     self.backgroundOpacitySlider = [NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(backgroundChanged:)];
-    self.backgroundOpacitySlider.frame = NSMakeRect(100, 90, 253, 26);
+    self.backgroundOpacitySlider.frame = NSMakeRect(100, 130, 253, 26);
     self.backgroundOpacitySlider.continuous = YES;
     [self.backgroundOpacitySlider setAccessibilityLabel:@"Background opacity"];
     [content addSubview:self.backgroundOpacitySlider];
     self.backgroundOpacityLabel = [NSTextField labelWithString:@"0%"];
-    self.backgroundOpacityLabel.frame = NSMakeRect(361, 92, 55, 22);
+    self.backgroundOpacityLabel.frame = NSMakeRect(361, 132, 55, 22);
     self.backgroundOpacityLabel.alignment = NSTextAlignmentRight;
     [content addSubview:self.backgroundOpacityLabel];
 
+    NSTextField *tileTitle = [NSTextField labelWithString:@"Tile size"];
+    self.waterTileSizeTitle = tileTitle;
+    tileTitle.frame = NSMakeRect(26, 100, 70, 22);
+    [content addSubview:tileTitle];
+    self.waterTileSizeSlider = [NSSlider sliderWithValue:32 minValue:20 maxValue:240 target:self action:@selector(backgroundChanged:)];
+    self.waterTileSizeSlider.frame = NSMakeRect(100, 99, 253, 26);
+    self.waterTileSizeSlider.continuous = YES;
+    [self.waterTileSizeSlider setAccessibilityLabel:@"Water tile size"];
+    [content addSubview:self.waterTileSizeSlider];
+    self.waterTileSizeLabel = [NSTextField labelWithString:@"32 pt"];
+    self.waterTileSizeLabel.frame = NSMakeRect(361, 101, 55, 22);
+    self.waterTileSizeLabel.alignment = NSTextAlignmentRight;
+    [content addSubview:self.waterTileSizeLabel];
+
+    self.foregroundButton = [NSButton checkboxWithTitle:@"Show in front of squids" target:self action:@selector(backgroundChanged:)];
+    self.foregroundButton.frame = NSMakeRect(26, 73, 390, 24);
+    self.foregroundButton.toolTip = @"Place water, Deep particles, rain, or snow over the squids. Lower opacity keeps the squids more visible.";
+    [content addSubview:self.foregroundButton];
+    self.standardControls = [content.subviews subarrayWithRange:NSMakeRange(environmentStart, content.subviews.count-environmentStart)];
+    [self buildSpaceControls:content];
+    self.environmentHint = [NSTextField labelWithString:@""];
+    self.environmentHint.frame = NSMakeRect(26, 53, 390, 18);
+    self.environmentHint.font = [NSFont systemFontOfSize:11];
+    self.environmentHint.textColor = NSColor.secondaryLabelColor;
+    [content addSubview:self.environmentHint];
+
+    NSBox *footerRule = [[NSBox alloc] initWithFrame:NSMakeRect(26, 47, 848, 1)];
+    footerRule.boxType = NSBoxSeparator;
+    [content addSubview:footerRule];
+
     NSButton *restore = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(restoreDefaults:)];
-    restore.frame = NSMakeRect(22, 17, 154, 32);
+    restore.frame = NSMakeRect(22, 9, 154, 32);
     restore.toolTip = @"Load the original recommended values into this sheet";
     [content addSubview:restore];
 
     NSString *version = [[NSBundle bundleForClass:self.class] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     NSTextField *versionLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"Version %@", version ?: @"—"]];
-    versionLabel.frame = NSMakeRect(192, 23, 180, 18);
+    versionLabel.frame = NSMakeRect(192, 15, 180, 18);
     versionLabel.font = [NSFont systemFontOfSize:11.0];
     versionLabel.textColor = NSColor.secondaryLabelColor;
     [content addSubview:versionLabel];
 
     NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelSettings:)];
-    cancel.frame = NSMakeRect(704, 17, 82, 32);
+    cancel.frame = NSMakeRect(704, 9, 82, 32);
     cancel.keyEquivalent = @"\e";
     [content addSubview:cancel];
 
     NSButton *save = [NSButton buttonWithTitle:@"Save" target:self action:@selector(saveSettings:)];
-    save.frame = NSMakeRect(792, 17, 84, 32);
+    save.frame = NSMakeRect(792, 9, 84, 32);
     save.keyEquivalent = @"\r";
     [content addSubview:save];
     [self loadSettingsControlsFromSavedValues];
@@ -738,8 +1228,11 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (void)loadSettingsControlsFromSavedValues {
     [self.backgroundStylePopup selectItemAtIndex:self.backgroundStyle];
+    [self loadSpaceOptions:self.spaceOptions];
     self.backgroundColorWell.color = self.backgroundColor;
     self.backgroundOpacitySlider.doubleValue = self.backgroundOpacity * 100.0;
+    self.waterTileSizeSlider.doubleValue = self.waterTileSize;
+    self.foregroundButton.state = self.effectInForeground ? NSControlStateValueOn : NSControlStateValueOff;
     [self updateMotionButtons:self.motionStyle];
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
@@ -760,23 +1253,48 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)syncSettingsPreview {
-    GoldenGateGlowSquidViewV28 *preview = (GoldenGateGlowSquidViewV28 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV293 *preview = (GoldenGateGlowSquidViewV293 *)self.settingsPreview;
     if (!preview || !self.countSlider) return;
     preview.backgroundStyle = self.backgroundStylePopup.indexOfSelectedItem;
-    preview.backgroundColor = [self.backgroundColorWell.color colorWithAlphaComponent:1.0];
+    preview.backgroundColor = [[self.backgroundColorWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1.0];
     preview.backgroundOpacity = self.backgroundOpacitySlider.doubleValue / 100.0;
+    preview.waterTileSize = round(self.waterTileSizeSlider.doubleValue);
+    preview.effectInForeground = self.foregroundButton.state == NSControlStateValueOn;
+    self.foregroundButton.enabled = preview.backgroundStyle != 0;
+    BOOL particleStyle = preview.backgroundStyle >= GlowSquidEnvironmentDeep;
+    self.waterTileSizeTitle.stringValue = particleStyle ? @"Spacing" : @"Tile size";
+    [self.waterTileSizeSlider setAccessibilityLabel:particleStyle ? @"Particle spacing" : @"Water tile size"];
+    self.waterTileSizeSlider.toolTip = particleStyle
+        ? @"Reduce spacing to increase density."
+        : @"Smaller tiles make water denser. Larger tiles give a closer view.";
+    self.waterTileSizeSlider.enabled = preview.backgroundStyle != 0;
+    self.waterTileSizeLabel.stringValue = [NSString stringWithFormat:@"%.0f pt", preview.waterTileSize];
+    self.waterTileSizeLabel.textColor = self.waterTileSizeSlider.enabled ? NSColor.labelColor : NSColor.secondaryLabelColor;
+    self.waterTileSizeTitle.textColor = self.waterTileSizeLabel.textColor;
     self.backgroundOpacityLabel.stringValue = [NSString stringWithFormat:@"%.0f%%", self.backgroundOpacitySlider.doubleValue];
+    self.backgroundColorWell.toolTip = preview.backgroundStyle == GlowSquidEnvironmentSnow
+        ? @"Choose white for classic snow, or any color for a different atmosphere."
+        : @"Choose the color used by the selected environment style.";
+    [self updateSpaceOptions:preview.spaceOptions];
+    if (preview.backgroundStyle == GlowSquidEnvironmentPlanets)
+        self.environmentHint.stringValue = @"Use the Planets tab for motion, stars and meteors.";
+    else if (preview.backgroundOpacity <= 0) self.environmentHint.stringValue = @"Raise opacity above 0% to see the selected color or effect.";
+    else if (preview.backgroundStyle == GlowSquidEnvironmentSnow) self.environmentHint.stringValue = @"Reduce spacing for heavier snow. Choose white for classic flakes.";
+    else if (preview.backgroundStyle == GlowSquidEnvironmentRain) self.environmentHint.stringValue = @"Reduce spacing for heavier rain. Increase it for a drizzle.";
+    else if (particleStyle) self.environmentHint.stringValue = @"Reduce spacing for more particles. Increase it for fewer.";
+    else if (preview.backgroundStyle == GlowSquidEnvironmentSolid) self.environmentHint.stringValue = @"The color fills the background behind the squids.";
+    else self.environmentHint.stringValue = @"Smaller tiles look denser. Larger tiles look closer.";
 
-    BOOL rebuild = preview.baseSquidCount != self.countSlider.integerValue
-        || fabs(preview.maximumSquidSizePercent - self.sizeSlider.doubleValue) > 0.01
-        || preview.rainbowEnabled != (self.rainbowEnableButton.state == NSControlStateValueOn)
+    BOOL resize = preview.baseSquidCount != self.countSlider.integerValue
+        || fabs(preview.maximumSquidSizePercent - self.sizeSlider.doubleValue) > 0.01;
+    BOOL rebuild = preview.rainbowEnabled != (self.rainbowEnableButton.state == NSControlStateValueOn)
         || preview.regularSquidChanceDenominator != self.chanceField.integerValue
         || preview.rainbowSquidChanceDenominator != self.rainbowChanceField.integerValue;
     CGFloat oldSpeed = preview.speedPercent;
     GlowSquidMotionStyle oldStyle = preview.motionStyle;
     preview.baseSquidCount = MIN(MAX(self.countSlider.integerValue, 4), 40);
-    preview.maximumSquidSizePercent = MIN(MAX(self.sizeSlider.doubleValue, 8.0), 18.0);
-    preview.speedPercent = MIN(MAX(self.speedSlider.doubleValue, 40.0), 160.0);
+    preview.maximumSquidSizePercent = round(self.sizeSlider.doubleValue * 2) / 2;
+    preview.speedPercent = round(self.speedSlider.doubleValue / 5) * 5;
     preview.motionStyle = self.originalMotionButton.state == NSControlStateValueOn
         ? GlowSquidMotionStyleOriginal
         : GlowSquidMotionStyleSmooth;
@@ -789,29 +1307,8 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
     if (rebuild) {
         [preview seedSquidsForSize:preview.bounds.size];
     } else {
-        // Preserve position and animation phase while changing cadence/style.
-        for (GlowSquidParticle *squid in preview.squids) {
-            CGFloat oldRate = oldStyle == GlowSquidMotionStyleOriginal
-                ? squid.animationRate * oldSpeed / 100.0 : 0.75 * (squid.rainbow ? 0.55 : 1.0);
-            CGFloat newRate = preview.motionStyle == GlowSquidMotionStyleOriginal
-                ? squid.animationRate * preview.speedPercent / 100.0 : 0.75 * (squid.rainbow ? 0.55 : 1.0);
-            CGFloat phase = fmod(squid.phase / 10.0 + preview.elapsed * (oldRate - newRate), 1.0);
-            squid.phase = (phase < 0.0 ? phase + 1.0 : phase) * 10.0;
-        }
-    }
-
-    // A one-in-a-million event would almost never appear in a small settings
-    // preview. Show one representative rainbow squid when the feature is
-    // enabled, without changing the saved probability used by the saver.
-    if (preview.rainbowEnabled && preview.squids.count > 0) {
-        GlowSquidParticle *sample = preview.squids.firstObject;
-        if (!sample.rainbow) {
-            sample.rainbow = YES;
-            sample.regular = NO;
-            sample.speed *= 0.55;
-            sample.animationRate *= 0.55;
-            sample.size = MAX(sample.size * 1.15, preview.bounds.size.height * 0.065);
-        }
+        [preview preservePhaseFromSpeed:oldSpeed style:oldStyle];
+        if (resize) [preview reconcileSchool:preview.bounds.size];
     }
     [preview setNeedsDisplay:YES];
 }
@@ -825,6 +1322,12 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)backgroundChanged:(id)sender {
+    if (sender == self.backgroundStylePopup)
+        self.spaceTabs.selectedSegment = self.backgroundStylePopup.indexOfSelectedItem == GlowSquidEnvironmentPlanets ? 1 : 0;
+    if (sender == self.backgroundOpacitySlider || sender == self.waterTileSizeSlider) {
+        NSSlider *slider = sender;
+        slider.doubleValue = round(slider.doubleValue);
+    }
     [self syncSettingsPreview];
 }
 
@@ -834,27 +1337,31 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 
 - (void)windowWillClose:(NSNotification *)notification {
     if (notification.object == self.settingsSheet) {
-        [self.backgroundColorWell deactivate];
+        [self closeColorWells];
         [self.settingsPreview stopAnimation];
     }
 }
 
 - (void)restoreDefaults:(id)sender {
+    [self closeColorWells];
     [self.backgroundStylePopup selectItemAtIndex:0];
+    [self loadSpaceOptions:[[GSSpaceOptions alloc] initWithValues:nil]];
     self.backgroundColorWell.color = [NSColor colorWithSRGBRed:0.15 green:0.40 blue:0.85 alpha:1];
     self.backgroundOpacitySlider.doubleValue = 0;
+    self.waterTileSizeSlider.doubleValue = 32;
+    self.foregroundButton.state = NSControlStateValueOff;
     [self.settingsSheet makeFirstResponder:nil];
     [self updateMotionButtons:GlowSquidMotionStyleOriginal];
     self.angleButton.state = NSControlStateValueOn;
     self.invertHorizontalButton.state = NSControlStateValueOff;
     self.invertVerticalButton.state = NSControlStateValueOff;
-    self.countSlider.integerValue = 7;
-    self.countValueLabel.integerValue = 7;
-    self.sizeSlider.doubleValue = 9.0;
-    [self updateSizeValueLabel:9.0];
-    self.speedSlider.doubleValue = 70.0;
-    [self updateSpeedValueLabel:70.0];
-    self.rainbowEnableButton.state = NSControlStateValueOff;
+    self.countSlider.integerValue = 15;
+    self.countValueLabel.integerValue = 15;
+    self.sizeSlider.doubleValue = 8.5;
+    [self updateSizeValueLabel:8.5];
+    self.speedSlider.doubleValue = 80.0;
+    [self updateSpeedValueLabel:80.0];
+    self.rainbowEnableButton.state = NSControlStateValueOn;
     self.rainbowChanceField.integerValue = 1000000;
     self.rainbowChanceStepper.integerValue = 1000000;
     self.chanceField.integerValue = 250;
@@ -923,7 +1430,8 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)cancelSettings:(id)sender {
-    [self.backgroundColorWell deactivate];
+    [self closeColorWells];
+    [self.settingsSheet makeFirstResponder:nil];
     [self loadSettingsControlsFromSavedValues];
     [self.settingsPreview stopAnimation];
     if (self.settingsSheet.sheetParent) {
@@ -934,56 +1442,31 @@ typedef NS_ENUM(NSInteger, GlowSquidMotionStyle) {
 }
 
 - (void)saveSettings:(id)sender {
-    [self.backgroundColorWell deactivate];
-    self.backgroundStyle = self.backgroundStylePopup.indexOfSelectedItem;
-    self.backgroundOpacity = self.backgroundOpacitySlider.doubleValue / 100.0;
-    self.backgroundColor = [[self.backgroundColorWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1];
+    [self closeColorWells];
     [self.settingsSheet makeFirstResponder:nil];
-    NSInteger value = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
-    NSInteger rainbowValue = MIN(MAX(self.rainbowChanceField.integerValue, 1), 100000000);
-    NSInteger newSquidCount = MIN(MAX(self.countSlider.integerValue, 4), 40);
-    BOOL squidCountChanged = newSquidCount != self.baseSquidCount;
-    self.baseSquidCount = newSquidCount;
-    CGFloat newMaximumSizePercent = MIN(MAX(round(self.sizeSlider.doubleValue * 2.0) / 2.0, 8.0), 18.0);
-    BOOL squidSizeChanged = fabs(newMaximumSizePercent - self.maximumSquidSizePercent) > 0.01;
-    self.maximumSquidSizePercent = newMaximumSizePercent;
-    self.speedPercent = MIN(MAX(round(self.speedSlider.doubleValue / 5.0) * 5.0, 40.0), 160.0);
-    self.motionStyle = self.originalMotionButton.state == NSControlStateValueOn
-        ? GlowSquidMotionStyleOriginal
-        : GlowSquidMotionStyleSmooth;
-    self.angleEnabled = self.angleButton.state == NSControlStateValueOn;
-    self.invertHorizontal = self.invertHorizontalButton.state == NSControlStateValueOn;
-    self.invertVertical = self.invertVerticalButton.state == NSControlStateValueOn;
-    self.regularSquidChanceDenominator = value;
-    self.rainbowSquidChanceDenominator = rainbowValue;
-    self.rainbowEnabled = self.rainbowEnableButton.state == NSControlStateValueOn;
-    self.chanceField.integerValue = value;
-    self.chanceStepper.integerValue = value;
-    self.rainbowChanceField.integerValue = rainbowValue;
-    self.rainbowChanceStepper.integerValue = rainbowValue;
-    NSBundle *bundle = [NSBundle bundleForClass:self.class];
-    ScreenSaverDefaults *defaults = [ScreenSaverDefaults defaultsForModuleWithName:bundle.bundleIdentifier];
-    [defaults setInteger:value forKey:@"RegularSquidChanceDenominator"];
-    [defaults setInteger:self.backgroundStyle forKey:@"BackgroundStyle"];
-    [defaults setDouble:self.backgroundOpacity forKey:@"BackgroundOpacity"];
-    [defaults setDouble:self.backgroundColor.redComponent forKey:@"BackgroundRed"];
-    [defaults setDouble:self.backgroundColor.greenComponent forKey:@"BackgroundGreen"];
-    [defaults setDouble:self.backgroundColor.blueComponent forKey:@"BackgroundBlue"];
+    [self syncSettingsPreview];
+    GoldenGateGlowSquidViewV293 *draft = (GoldenGateGlowSquidViewV293 *)self.settingsPreview;
+    ScreenSaverDefaults *defaults = self.preferences;
+    [defaults setInteger:draft.regularSquidChanceDenominator forKey:@"RegularSquidChanceDenominator"];
+    [defaults setObject:draft.spaceOptions.values forKey:@"SpaceOptions"];
+    [defaults setInteger:draft.backgroundStyle forKey:@"BackgroundStyle"];
+    [defaults setDouble:draft.backgroundOpacity forKey:@"BackgroundOpacity"];
+    [defaults setDouble:draft.waterTileSize forKey:@"WaterTileSize"];
+    [defaults setBool:draft.effectInForeground forKey:@"EffectInForeground"];
+    [defaults setDouble:draft.backgroundColor.redComponent forKey:@"BackgroundRed"];
+    [defaults setDouble:draft.backgroundColor.greenComponent forKey:@"BackgroundGreen"];
+    [defaults setDouble:draft.backgroundColor.blueComponent forKey:@"BackgroundBlue"];
+    [defaults setInteger:draft.rainbowSquidChanceDenominator forKey:@"RainbowSquidChanceDenominator"];
+    [defaults setBool:draft.rainbowEnabled forKey:@"RainbowEnabled"];
+    [defaults setInteger:draft.baseSquidCount forKey:@"SquidCount"];
+    [defaults setDouble:draft.maximumSquidSizePercent forKey:@"MaximumSquidSizePercent"];
+    [defaults setDouble:draft.speedPercent forKey:@"SpeedPercent"];
+    [defaults setInteger:draft.motionStyle forKey:@"MotionStyle"];
+    [defaults setBool:draft.angleEnabled forKey:@"AngleEnabled"];
+    [defaults setBool:draft.invertHorizontal forKey:@"InvertHorizontal"];
+    [defaults setBool:draft.invertVertical forKey:@"InvertVertical"];
+    [self reloadPlaybackPreferences];
     [self setNeedsDisplay:YES];
-    [defaults setInteger:rainbowValue forKey:@"RainbowSquidChanceDenominator"];
-    [defaults setBool:self.rainbowEnabled forKey:@"RainbowEnabled"];
-    [defaults setInteger:self.baseSquidCount forKey:@"SquidCount"];
-    [defaults setDouble:self.maximumSquidSizePercent forKey:@"MaximumSquidSizePercent"];
-    [defaults setDouble:self.speedPercent forKey:@"SpeedPercent"];
-    [defaults setInteger:self.motionStyle forKey:@"MotionStyle"];
-    [defaults setBool:self.angleEnabled forKey:@"AngleEnabled"];
-    [defaults setBool:self.invertHorizontal forKey:@"InvertHorizontal"];
-    [defaults setBool:self.invertVertical forKey:@"InvertVertical"];
-    [defaults synchronize];
-    if (squidCountChanged || squidSizeChanged) {
-        [self seedSquidsForSize:self.bounds.size];
-        [self setNeedsDisplay:YES];
-    }
     [self.settingsPreview stopAnimation];
     if (self.settingsSheet.sheetParent) {
         [self.settingsSheet.sheetParent endSheet:self.settingsSheet returnCode:NSModalResponseOK];

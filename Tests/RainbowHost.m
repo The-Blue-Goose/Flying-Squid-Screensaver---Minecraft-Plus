@@ -41,6 +41,7 @@ int main(int argc, const char *argv[]) {
                                                          backing:NSBackingStoreBuffered defer:NO];
         window.contentView = view;
         [window orderFront:nil];
+        [view setValue:@YES forKey:@"settingsPreviewOnly"];
         [view startAnimation];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];

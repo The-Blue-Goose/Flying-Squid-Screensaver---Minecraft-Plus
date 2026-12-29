@@ -5,7 +5,8 @@ PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_ROOT="$PROJECT_ROOT/build"
 DIST_ROOT="$PROJECT_ROOT/dist"
 SAVER_NAME="Glow Squids.saver"
-EXECUTABLE_NAME="GlowSquidAllUsersV28"
+EXECUTABLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PROJECT_ROOT/Config/Info.plist")"
+PRODUCT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PROJECT_ROOT/Config/Info.plist")"
 SAVER_PATH="$BUILD_ROOT/$SAVER_NAME"
 
 mkdir -p "$BUILD_ROOT" "$DIST_ROOT"
@@ -28,10 +29,14 @@ clang \
   -mmacosx-version-min=13.0 \
   -fobjc-arc \
   -fmodules \
+  -O2 \
+  -Wall \
+  -Wextra \
   -bundle \
   -framework Cocoa \
   -framework ScreenSaver \
   "$PROJECT_ROOT/Source/GlowSquidScreenSaverView.m" \
+  "$PROJECT_ROOT/Source/SpaceScene.m" \
   -o "$SAVER_PATH/Contents/MacOS/$EXECUTABLE_NAME"
 
 if [[ -n "${APPLICATION_SIGNING_IDENTITY:-}" ]]; then
@@ -57,9 +62,10 @@ PACKAGE_PATH="$DIST_ROOT/Glow Squids.pkg"
 PACKAGE_ARGS=(
   --root "$STAGING_ROOT"
   --component-plist "$PROJECT_ROOT/Config/component.plist"
+  --scripts "$PROJECT_ROOT/Config/InstallerScripts"
   --install-location "/Library/Screen Savers"
   --identifier "local.glowsquid.golden-gate.v28.installer"
-  --version "28.3"
+  --version "$PRODUCT_VERSION"
 )
 if [[ -n "${INSTALLER_SIGNING_IDENTITY:-}" ]]; then
   PACKAGE_ARGS+=(--sign "$INSTALLER_SIGNING_IDENTITY")

@@ -23,6 +23,16 @@ int main(int argc, const char *argv[]) {
         }
         [view setFrameSize:NSMakeSize(1280, 720)];
         NSArray *particles = [view valueForKey:@"squids"];
+        id first = particles.firstObject;
+        CGFloat distance = [[first valueForKey:@"strokeDistance"] doubleValue];
+        CGFloat originalSize = [[first valueForKey:@"size"] doubleValue];
+        [view setFrameSize:NSMakeSize(720, 1280)];
+        [view setFrameSize:NSMakeSize(1920, 1080)];
+        NSCAssert(particles.count == 15 && [[first valueForKey:@"size"] doubleValue] >= originalSize,
+                  @"Changing screens must rescale the population and sizes");
+        [view setFrameSize:NSMakeSize(1280, 720)];
+        NSCAssert(first == particles.firstObject && fabs(distance - [[first valueForKey:@"strokeDistance"] doubleValue]) < .001,
+                  @"Rotation and resizing must preserve stroke length on return");
         CGFloat minimumRate = CGFLOAT_MAX;
         CGFloat maximumRate = 0.0;
         CGFloat minimumStroke = CGFLOAT_MAX;
@@ -59,15 +69,11 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "original-mode speed or stroke fell outside its required bounds\n");
             return 4;
         }
-        if (particles.count > 1 && (maximumRate - minimumRate < 0.10 || maximumStroke - minimumStroke < 3.0)) {
-            fprintf(stderr, "original-mode randomization range is unexpectedly narrow\n");
-            return 5;
-        }
-        if (motionStyle != 1 || baseSquidCount != 7 || fabs(maximumSizePercent - 9.0) > 0.01
-            || fabs(speedPercent - 70.0) > 0.01 || regularSquidChanceDenominator != 250
-            || rainbowSquidChanceDenominator != 1000000 || rainbowEnabled
+        if (motionStyle != 1 || baseSquidCount != 15 || fabs(maximumSizePercent - 8.5) > 0.01
+            || fabs(speedPercent - 80.0) > 0.01 || regularSquidChanceDenominator != (argc == 4 && strcmp(argv[3], "all-regular") == 0 ? 1 : 250)
+            || rainbowSquidChanceDenominator != 1000000 || !rainbowEnabled
             || !angleEnabled || invertHorizontal || invertVertical) {
-            fprintf(stderr, "v28 defaults do not match the requested settings\n");
+            fprintf(stderr, "Defaults do not match the requested settings\n");
             return 6;
         }
         // Keep the statistical depth audit deterministic; the forced-rainbow
@@ -148,7 +154,12 @@ int main(int argc, const char *argv[]) {
             [invocation setArgument:&entering atIndex:4];
             [invocation invoke];
             double sampleSize = [[sample valueForKey:@"size"] doubleValue];
+            CGFloat rate = [[sample valueForKey:@"animationRate"] doubleValue];
+            minimumRate = MIN(rate, minimumRate);
+            maximumRate = MAX(rate, maximumRate);
             double sampleStroke = [[sample valueForKey:@"strokeDistance"] doubleValue];
+            minimumStroke = MIN(sampleStroke, minimumStroke);
+            maximumStroke = MAX(sampleStroke, maximumStroke);
             double depth = [[sample valueForKey:@"depth"] doubleValue];
             double shortDimension = auditShortDimension;
             double visualDepth = depth - 0.10 * pow(depth, 6.0);
@@ -182,7 +193,8 @@ int main(int argc, const char *argv[]) {
         printf("depth-bias check: correlation %.3f, small average %.1f, large average %.1f, %lu size-curve violations, %lu large-floor violations\n",
                sizeStrokeCorrelation, verySmallStrokeAverage, veryLargeStrokeAverage,
                (unsigned long)sizeCurveViolations, (unsigned long)veryLargeFloorViolations);
-        if (sizeStrokeCorrelation < 0.70 || sizeStrokeCorrelation > 0.98
+        if (maximumRate - minimumRate < 0.80 || maximumStroke - minimumStroke < 30 ||
+            sizeStrokeCorrelation < 0.70 || sizeStrokeCorrelation > 0.98
             || verySmallSamples < 200 || veryLargeSamples < 50
             || verySmallStrokeAverage + auditShortDimension * 0.05 >= veryLargeStrokeAverage
             || sizeCurveViolations != 0 || veryLargeFloorViolations != 0) {
@@ -245,6 +257,8 @@ int main(int argc, const char *argv[]) {
                                                          backing:NSBackingStoreBuffered defer:NO];
         window.contentView = view;
         [window orderFront:nil];
+        // Keep the requested render overrides active throughout this fixture.
+        [view setValue:@YES forKey:@"settingsPreviewOnly"];
         [view startAnimation];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];

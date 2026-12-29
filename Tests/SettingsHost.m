@@ -14,16 +14,36 @@ int main(int argc, const char *argv[]) {
         NSInteger savedCount = [[view valueForKey:@"baseSquidCount"] integerValue];
         NSSlider *countSlider = [view valueForKey:@"countSlider"];
         NSUInteger initialPreviewCount = [[livePreview valueForKey:@"squids"] count];
-        countSlider.integerValue = 16;
+        id first = [[livePreview valueForKey:@"squids"] firstObject];
+        double oldX = [[first valueForKey:@"x"] doubleValue];
+        double oldSize = [[first valueForKey:@"size"] doubleValue];
+        NSSlider *size = [view valueForKey:@"sizeSlider"];
+        size.doubleValue = 18;
+        [NSApp sendAction:size.action to:size.target from:size];
+        NSCAssert([[first valueForKey:@"size"] doubleValue] >= oldSize, @"Size slider shrank a swimmer");
+        countSlider.integerValue = 24;
         [NSApp sendAction:countSlider.action to:countSlider.target from:countSlider];
         NSUInteger changedPreviewCount = [[livePreview valueForKey:@"squids"] count];
+        NSCAssert(first == [[livePreview valueForKey:@"squids"] firstObject] &&
+                  oldX == [[first valueForKey:@"x"] doubleValue], @"Slider edits must preserve swimmers");
+        NSButton *rainbow = [view valueForKey:@"rainbowEnableButton"];
+        rainbow.state = NSControlStateValueOn;
+        [NSApp sendAction:rainbow.action to:rainbow.target from:rainbow];
+        id sample = [[livePreview valueForKey:@"squids"] firstObject];
+        NSCAssert([[sample valueForKey:@"rainbow"] boolValue], @"Missing preview sample");
+        [sample setValue:@(-500) forKey:@"x"];
+        [livePreview animateOneFrame];
+        NSCAssert([[sample valueForKey:@"rainbow"] boolValue], @"Preview sample lost on respawn");
+        for (NSView *control in sheet.contentView.subviews) {
+            NSCAssert(NSContainsRect(sheet.contentView.bounds, control.frame), @"Control outside sheet");
+        }
         if ([[view valueForKey:@"baseSquidCount"] integerValue] != savedCount) exit(7);
         if (!livePreview || changedPreviewCount <= initialPreviewCount) {
             fprintf(stderr, "live settings preview did not respond to the squid-count control\n");
             return 4;
         }
         [NSApp sendAction:NSSelectorFromString(@"restoreDefaults:") to:view from:nil];
-        if (countSlider.integerValue != 7 || [[livePreview valueForKey:@"baseSquidCount"] integerValue] != 7) {
+        if (countSlider.integerValue != 15 || [[livePreview valueForKey:@"baseSquidCount"] integerValue] != 15) {
             fprintf(stderr, "Restore Defaults did not reset the controls and live preview\n");
             return 5;
         }
