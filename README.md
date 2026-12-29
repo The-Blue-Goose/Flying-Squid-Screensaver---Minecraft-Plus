@@ -2,7 +2,7 @@
 
 **[Download for macOS](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest/download/Glow.Squids.pkg)** · [Standalone ZIP](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest/download/Glow.Squids.zip) · [Release notes](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest)
 
-Requires macOS 13 or newer on Apple Silicon or Intel. The v29.3 installer is unsigned and may require approval in System Settings.
+Requires macOS 13 or newer on Apple Silicon or Intel. The v30.0 installer is unsigned and may require approval in System Settings.
 
 ![Flying glow squids on a black background](docs/images/screensaver-preview.png)
 
@@ -23,6 +23,14 @@ Silicon (`arm64`) and Intel (`x86_64`) Macs.
 > or endorsed by Mojang Studios, Microsoft, Apple, or the creators of After
 > Dark. Minecraft names, artwork, and related assets belong to their respective
 > owners.
+
+## New in v30.0
+
+Turn on **Random directions** under **Direction** to let each squid pick its own
+route across the screen. For a quiet sky, choose **Environment → Planets** and
+check **Hide squids** at the bottom of the Planets tab. Both options start off.
+
+[Watch random directions](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/download/v30.0/Glow.Squids.Random.Directions.mp4) · [Preview the planets-only view](docs/images/planets-only.png)
 
 ## Highlights
 
@@ -108,6 +116,7 @@ and administrator authorization.
 | Option | Default | Description |
 | --- | --- | --- |
 | Movement | Original | Chooses hold-then-stroke or continuous movement. |
+| Random directions | Off | Each squid swims from a random edge to a point on the opposite edge. Both motion styles support this option. It temporarily overrides diagonal and invert settings. |
 | Move diagonally | On | Adds vertical travel. Defaults to down-left, with both incoming edges used; inversion changes direction. |
 | Invert left/right | Off | Reverses horizontal travel and sprite orientation. |
 | Invert up/down | Off | Reverses vertical travel and sprite orientation. |
@@ -164,6 +173,9 @@ the other environments, so the default black background stays available.
   Speed ranges from 0% to 300%.
 - Pick a sky color and a star color. The default sky has 360 twinkling stars
   at 76% brightness. Set the star count anywhere from 0 to 1,600.
+- **Hide squids** at the bottom of the Planets tab leaves just the space scene.
+  It starts unchecked and keeps your squid settings intact. Squids remain
+  visible in every other environment.
 - **Occasional meteors** is off by default. When enabled, a small streak in
   the star color crosses shortly after activation, then roughly once a minute.
 
@@ -185,9 +197,9 @@ The build script produces:
 
 ### Verification and upgrades
 
-Version 29.3 retains the previous swim timing and sprite frames. Saved 29.2
-collisions use Bounce. The previous planet count supplies the initial frequency
-and the previous size becomes the average size.
+Version 30.0 retains the previous swim timing and sprite frames. If you enabled
+collisions in v29.2, the upgrade keeps **Bounce** selected. The previous planet
+count supplies the initial frequency and the previous size becomes the average size.
 The shorter Options window keeps the preview visible while editing. Count and
 size changes preserve existing swimmers. Swim distances and sizes adapt when
 a display rotates or changes resolution.

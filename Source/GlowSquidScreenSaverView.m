@@ -37,6 +37,8 @@ static CGFloat DeepRandom(uint64_t seed) {
 @property(nonatomic) CGFloat depth;
 @property(nonatomic) CGFloat size;
 @property(nonatomic) CGFloat speed;
+@property(nonatomic) CGFloat headingX, headingY, rotation;
+@property(nonatomic) BOOL crossesWidth;
 
 @property(nonatomic) CGFloat phase;
 @property(nonatomic) CGFloat wave;
@@ -64,7 +66,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     GlowSquidEnvironmentPlanets,
 };
 
-@interface GoldenGateGlowSquidViewV293 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
+@interface GoldenGateGlowSquidViewV300 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
 @property(nonatomic, strong) NSImage *atlas;
 @property(nonatomic, strong) NSImage *rainbowAtlas;
 @property(nonatomic, strong) NSMutableArray<GlowSquidParticle *> *squids;
@@ -79,6 +81,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 @property(nonatomic) CGFloat speedPercent;
 @property(nonatomic) GlowSquidMotionStyle motionStyle;
 @property(nonatomic) BOOL angleEnabled;
+@property(nonatomic) BOOL randomDirections;
 @property(nonatomic) BOOL invertHorizontal;
 @property(nonatomic) BOOL invertVertical;
 @property(nonatomic, strong) NSWindow *settingsSheet;
@@ -87,6 +90,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 @property(nonatomic, strong) NSButton *smoothMotionButton;
 @property(nonatomic, strong) NSButton *originalMotionButton;
 @property(nonatomic, strong) NSButton *angleButton;
+@property(nonatomic, strong) NSButton *randomDirectionsButton;
 @property(nonatomic, strong) NSButton *invertHorizontalButton;
 @property(nonatomic, strong) NSButton *invertVerticalButton;
 @property(nonatomic, strong) NSSlider *countSlider;
@@ -131,7 +135,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 @property(nonatomic, strong) NSView *spacePanel;
 @property(nonatomic, strong) NSSegmentedControl *spaceTabs;
 @property(nonatomic, strong) NSColorWell *skyWell, *starWell;
-@property(nonatomic, strong) NSButton *meteorButton;
+@property(nonatomic, strong) NSButton *meteorButton, *hideSquidsButton;
 @property(nonatomic, strong) NSPopUpButton *collisionPopup;
 @property(nonatomic, strong) NSTextField *orbitHint;
 @property(nonatomic, strong) NSPopUpButton *orbitPopup;
@@ -139,7 +143,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 @property(nonatomic, strong) NSArray<NSTextField *> *spaceLabels;
 @end
 
-@implementation GoldenGateGlowSquidViewV293
+@implementation GoldenGateGlowSquidViewV300
 
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)isPreview {
     self = [super initWithFrame:frame isPreview:isPreview];
@@ -160,6 +164,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
             @"AngleEnabled": @YES,
             @"InvertHorizontal": @NO,
             @"InvertVertical": @NO,
+            @"RandomDirections": @NO,
             @"BackgroundStyle": @0,
             @"BackgroundOpacity": @0.0,
             @"EffectInForeground": @NO,
@@ -221,6 +226,34 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     squid.size = squid.rainbow ? MAX(side * 1.15, shortSide * 0.065) : side;
 }
 
+- (void)orientSquid:(GlowSquidParticle *)squid dx:(CGFloat)dx dy:(CGFloat)dy {
+    CGFloat length = hypot(dx, dy);
+    squid.headingX = dx / length;
+    squid.headingY = dy / length;
+    // The head in the source atlas points down and to the left.
+    squid.rotation = atan2(dy, dx) - atan2(-0.35, -1.0);
+}
+
+- (void)choosePath:(GlowSquidParticle *)squid size:(NSSize)size entering:(BOOL)entering {
+    // Pick two points on opposite edges. Extend the line just far enough
+    // that even a rotated sprite starts completely outside the view.
+    uint32_t edge = arc4random_uniform(4);
+    BOOL across = edge < 2;
+    BOOL positive = (edge & 1) == 0;
+    CGFloat span = across ? size.width : size.height;
+    CGFloat breadth = across ? size.height : size.width;
+    CGFloat start = (0.04 + 0.92 * [self randomUnit]) * breadth;
+    CGFloat end = (0.04 + 0.92 * [self randomUnit]) * breadth;
+    CGFloat delta = positive ? span : -span;
+    squid.crossesWidth = across;
+    [self orientSquid:squid dx:across ? delta : end-start dy:across ? end-start : delta];
+    CGFloat t = entering ? -0.75 * squid.size / span : 0.07 + 0.86 * [self randomUnit];
+    CGFloat along = (positive ? t : 1.0 - t) * span;
+    CGFloat cross = start + t * (end - start);
+    squid.x = (across ? along : cross) - squid.size * 0.5;
+    squid.y = (across ? cross : along) - squid.size * 0.5;
+}
+
 - (void)randomizeSquid:(GlowSquidParticle *)squid forSize:(NSSize)size entering:(BOOL)entering {
     CGFloat depth = pow([self randomUnit], 1.55);
     squid.depth = depth;
@@ -255,6 +288,10 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         squid.animationRate *= 0.55;
     }
     [self updateSize:squid forSize:size];
+    if (self.randomDirections) {
+        [self choosePath:squid size:size entering:entering];
+        return;
+    }
     if (!entering && self.settingsPreviewOnly) {
         // The small preview should start with visible sprites, including its sample.
         squid.x = [self randomUnit] * MAX(0, size.width - squid.size);
@@ -294,8 +331,16 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         CGFloat sy = newSize.height / oldSize.height;
         CGFloat strokeScale = MIN(newSize.width, newSize.height) / MIN(oldSize.width, oldSize.height);
         for (GlowSquidParticle *squid in self.squids) {
-            squid.x *= sx;
-            squid.y *= sy;
+            if (self.randomDirections) {
+                CGFloat half = squid.size * 0.5;
+                [self updateSize:squid forSize:newSize];
+                squid.x = (squid.x + half) * sx - squid.size * 0.5;
+                squid.y = (squid.y + half) * sy - squid.size * 0.5;
+                [self orientSquid:squid dx:squid.headingX * sx dy:squid.headingY * sy];
+            } else {
+                squid.x *= sx;
+                squid.y *= sy;
+            }
             squid.strokeDistance *= strokeScale;
         }
         [self reconcileSchool:newSize];
@@ -347,8 +392,11 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     self.angleEnabled = [defaults boolForKey:@"AngleEnabled"];
     self.invertHorizontal = [defaults boolForKey:@"InvertHorizontal"];
     self.invertVertical = [defaults boolForKey:@"InvertVertical"];
+    BOOL oldRandomDirections = self.randomDirections;
+    self.randomDirections = [defaults boolForKey:@"RandomDirections"];
     if (self.squids.count == 0) return;
-    if (oldRainbow != self.rainbowEnabled || oldRegularChance != self.regularSquidChanceDenominator ||
+    if (oldRandomDirections != self.randomDirections || oldRainbow != self.rainbowEnabled ||
+        oldRegularChance != self.regularSquidChanceDenominator ||
         (self.rainbowEnabled && oldRainbowChance != self.rainbowSquidChanceDenominator)) {
         [self seedSquidsForSize:self.bounds.size];
     } else {
@@ -393,25 +441,41 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     self.lastFrameTime = now;
     NSTimeInterval previousElapsed = self.elapsed;
     self.elapsed += delta;
-    if (self.backgroundStyle == GlowSquidEnvironmentPlanets)
+    if (self.backgroundStyle == GlowSquidEnvironmentPlanets) {
         [self.scene advance:delta size:self.bounds.size options:self.spaceOptions];
+        if (self.spaceOptions.hideSquids) {
+            [self setNeedsDisplay:YES];
+            return;
+        }
+    }
 
     NSSize size = self.bounds.size;
     CGFloat speedScale = self.speedPercent / 100.0;
     for (GlowSquidParticle *squid in self.squids) {
-        CGFloat horizontalDelta = squid.speed * delta * speedScale;
+        CGFloat travelDistance = squid.speed * delta * speedScale;
         if (self.motionStyle == GlowSquidMotionStyleOriginal) {
             // Mojang's original shader advances position with phase^8: the
             // sprite animates almost in place, then makes a quick swim stroke.
             // Every completed animation cycle advances this squid by its own
             // fixed stroke distance, independent of how fast it animates.
-            horizontalDelta = [self strokeDeltaForSquid:squid
+            travelDistance = [self strokeDeltaForSquid:squid
                                          previousElapsed:previousElapsed
                                           currentElapsed:self.elapsed];
         }
-        squid.x += (self.invertHorizontal ? 1.0 : -1.0) * horizontalDelta;
+        if (self.randomDirections) {
+            squid.x += squid.headingX * travelDistance;
+            squid.y += squid.headingY * travelDistance;
+            CGFloat center = (squid.crossesWidth ? squid.x : squid.y) + squid.size * 0.5;
+            CGFloat span = squid.crossesWidth ? size.width : size.height;
+            CGFloat direction = squid.crossesWidth ? squid.headingX : squid.headingY;
+            CGFloat margin = squid.size * 0.75;
+            if (direction > 0 ? center > span + margin : center < -margin)
+                [self randomizeSquid:squid forSize:size entering:YES];
+            continue;
+        }
+        squid.x += (self.invertHorizontal ? 1.0 : -1.0) * travelDistance;
         if (self.angleEnabled) {
-            squid.y += (self.invertVertical ? 1.0 : -1.0) * horizontalDelta * 0.35;
+            squid.y += (self.invertVertical ? 1.0 : -1.0) * travelDistance * 0.35;
         }
         BOOL exitedHorizontally = self.invertHorizontal
             ? squid.x > size.width + squid.size * 0.25
@@ -648,7 +712,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         if (!self.scene) self.scene = [[GSSpaceScene alloc] initWithSeed:self.deepSeed];
         [self.scene advance:0 size:self.bounds.size options:self.spaceOptions];
         [self.scene drawInBounds:self.bounds options:self.spaceOptions];
-        if (self.atlas) [self drawSquids:dirtyRect];
+        if (self.atlas && !self.spaceOptions.hideSquids) [self drawSquids:dirtyRect];
         return;
     }
     [self drawBackground:dirtyRect];
@@ -675,7 +739,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
             : 0.75 * (squid.rainbow ? 0.55 : 1.0);
         CGFloat cyclePhase = fmod(self.elapsed * cyclesPerSecond + squid.phase / 10.0, 1.0);
         NSInteger frame = [self animationFrameForCyclePhase:cyclePhase];
-        CGFloat bob = self.motionStyle == GlowSquidMotionStyleSmooth && self.angleEnabled
+        CGFloat bob = self.motionStyle == GlowSquidMotionStyleSmooth && self.angleEnabled && !self.randomDirections
             ? sin(self.elapsed * 0.65 + squid.wave) * squid.size * 0.08
             : 0.0;
         NSImage *spriteAtlas = squid.rainbow ? self.rainbowAtlas : self.atlas;
@@ -683,13 +747,19 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         CGFloat sourceX = squid.rainbow ? rainbowPhase * 64.0 : (squid.regular ? 64.0 : 0.0);
         NSRect source = NSMakeRect(sourceX, (9 - frame) * 64.0, sourceWidth, 64.0);
         NSRect destination = NSMakeRect(round(squid.x), round(squid.y + bob), round(squid.size), round(squid.size));
-        if (!NSIntersectsRect(destination, dirtyRect)) continue;
-        if (self.invertHorizontal || self.invertVertical) {
+        CGFloat padding = self.randomDirections ? squid.size * 0.21 : 0;
+        if (!NSIntersectsRect(NSInsetRect(destination, -padding, -padding), dirtyRect)) continue;
+        BOOL transform = self.randomDirections || self.invertHorizontal || self.invertVertical;
+        if (transform) {
             [NSGraphicsContext saveGraphicsState];
             NSAffineTransform *orientation = [NSAffineTransform transform];
             [orientation translateXBy:NSMidX(destination) yBy:NSMidY(destination)];
-            [orientation scaleXBy:self.invertHorizontal ? -1.0 : 1.0
-                              yBy:self.invertVertical ? -1.0 : 1.0];
+            if (self.randomDirections) {
+                [orientation rotateByRadians:squid.rotation];
+            } else {
+                [orientation scaleXBy:self.invertHorizontal ? -1.0 : 1.0
+                                  yBy:self.invertVertical ? -1.0 : 1.0];
+            }
             [orientation translateXBy:-NSMidX(destination) yBy:-NSMidY(destination)];
             [orientation concat];
         }
@@ -699,7 +769,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
                      fraction:1.0
                respectFlipped:YES
                         hints:hints];
-        if (self.invertHorizontal || self.invertVertical) [NSGraphicsContext restoreGraphicsState];
+        if (transform) [NSGraphicsContext restoreGraphicsState];
     }
 }
 
@@ -717,7 +787,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 }
 
 - (void)previewImpact:(id)sender {
-    GoldenGateGlowSquidViewV293 *preview=(GoldenGateGlowSquidViewV293 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV300 *preview=(GoldenGateGlowSquidViewV300 *)self.settingsPreview;
     if (!preview.scene) preview.scene = [[GSSpaceScene alloc] initWithSeed:preview.deepSeed];
     [preview.scene advance:0 size:preview.bounds.size options:preview.spaceOptions];
     [preview.scene previewImpact];
@@ -779,6 +849,11 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     note.textColor=NSColor.secondaryLabelColor;
     note.font=[NSFont systemFontOfSize:11];
 
+    self.hideSquidsButton = [NSButton checkboxWithTitle:@"Hide squids" target:self action:@selector(backgroundChanged:)];
+    self.hideSquidsButton.frame = NSMakeRect(0, 2, 180, 26);
+    self.hideSquidsButton.toolTip = @"Hide all squids in Planets only. Other environments keep your squid settings.";
+    [panel addSubview:self.hideSquidsButton];
+
     NSTextField *sky=label(content, @"Sky",268,166,65);
     self.skyWell=[[NSColorWell alloc] initWithFrame:self.backgroundColorWell.frame];
     self.skyWell.target=self;
@@ -820,6 +895,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [self.orbitPopup selectItemAtIndex:o.motion==GSOrbitTogether ? 0 : 1];
     [self.collisionPopup selectItemAtIndex:MAX(0,o.motion-GSOrbitIndependent)];
     self.meteorButton.state=o.meteors;
+    self.hideSquidsButton.state = o.hideSquids ? NSControlStateValueOn : NSControlStateValueOff;
     NSInteger values[]={o.opacity,o.speed,o.frequency,o.scale,o.stars,o.brightness};
     for (NSUInteger i=0;i<self.spaceSliders.count;i++) self.spaceSliders[i].integerValue=values[i];
     self.spaceTabs.selectedSegment=self.backgroundStylePopup.indexOfSelectedItem==GlowSquidEnvironmentPlanets ? 1 : 0;
@@ -836,6 +912,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         o.motion==GSOrbitBounce ? @"Planets bounce off one another. Rings pass through." :
         @"Planets pass each other without changing course.";
     o.meteors=self.meteorButton.state==NSControlStateValueOn;
+    o.hideSquids = self.hideSquidsButton.state == NSControlStateValueOn;
     o.skyColor=[[self.skyWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1];
     o.starColor=[[self.starWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1];
     for (NSUInteger i=0;i<self.spaceSliders.count;i++) {
@@ -900,7 +977,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     previewFrame.layer.masksToBounds = YES;
     [content addSubview:previewFrame];
 
-    GoldenGateGlowSquidViewV293 *preview = [[GoldenGateGlowSquidViewV293 alloc]
+    GoldenGateGlowSquidViewV300 *preview = [[GoldenGateGlowSquidViewV300 alloc]
         initWithFrame:NSMakeRect(1, 1, 388, 194) isPreview:YES];
     preview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [previewFrame addSubview:preview];
@@ -938,9 +1015,14 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 
     self.angleButton = [NSButton checkboxWithTitle:@"Move diagonally" target:self action:@selector(settingsControlChanged:)];
     self.angleButton.toolTip = @"Adds vertical travel. The invert controls choose left/right and up/down.";
-    self.angleButton.frame = NSMakeRect(26, 253, 260, 28);
+    self.angleButton.frame = NSMakeRect(26, 253, 170, 28);
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [content addSubview:self.angleButton];
+
+    self.randomDirectionsButton = [NSButton checkboxWithTitle:@"Random directions" target:self action:@selector(settingsControlChanged:)];
+    self.randomDirectionsButton.frame = NSMakeRect(215, 253, 196, 28);
+    self.randomDirectionsButton.toolTip = @"Each squid swims from a random edge toward a point on the opposite edge.";
+    [content addSubview:self.randomDirectionsButton];
 
     self.invertHorizontalButton = [NSButton checkboxWithTitle:@"Invert left/right" target:self action:@selector(settingsControlChanged:)];
     self.invertHorizontalButton.frame = NSMakeRect(26, 226, 170, 28);
@@ -1235,6 +1317,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     self.foregroundButton.state = self.effectInForeground ? NSControlStateValueOn : NSControlStateValueOff;
     [self updateMotionButtons:self.motionStyle];
     self.angleButton.state = self.angleEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    self.randomDirectionsButton.state = self.randomDirections ? NSControlStateValueOn : NSControlStateValueOff;
     self.invertHorizontalButton.state = self.invertHorizontal ? NSControlStateValueOn : NSControlStateValueOff;
     self.invertVerticalButton.state = self.invertVertical ? NSControlStateValueOn : NSControlStateValueOff;
     self.countSlider.integerValue = self.baseSquidCount;
@@ -1253,7 +1336,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 }
 
 - (void)syncSettingsPreview {
-    GoldenGateGlowSquidViewV293 *preview = (GoldenGateGlowSquidViewV293 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV300 *preview = (GoldenGateGlowSquidViewV300 *)self.settingsPreview;
     if (!preview || !self.countSlider) return;
     preview.backgroundStyle = self.backgroundStylePopup.indexOfSelectedItem;
     preview.backgroundColor = [[self.backgroundColorWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1.0];
@@ -1277,7 +1360,9 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         : @"Choose the color used by the selected environment style.";
     [self updateSpaceOptions:preview.spaceOptions];
     if (preview.backgroundStyle == GlowSquidEnvironmentPlanets)
-        self.environmentHint.stringValue = @"Use the Planets tab for motion, stars and meteors.";
+        self.environmentHint.stringValue = preview.spaceOptions.hideSquids
+            ? @"To show squids, uncheck Hide squids in the Planets tab."
+            : @"Use the Planets tab for motion, stars and meteors.";
     else if (preview.backgroundOpacity <= 0) self.environmentHint.stringValue = @"Raise opacity above 0% to see the selected color or effect.";
     else if (preview.backgroundStyle == GlowSquidEnvironmentSnow) self.environmentHint.stringValue = @"Reduce spacing for heavier snow. Choose white for classic flakes.";
     else if (preview.backgroundStyle == GlowSquidEnvironmentRain) self.environmentHint.stringValue = @"Reduce spacing for heavier rain. Increase it for a drizzle.";
@@ -1287,7 +1372,12 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 
     BOOL resize = preview.baseSquidCount != self.countSlider.integerValue
         || fabs(preview.maximumSquidSizePercent - self.sizeSlider.doubleValue) > 0.01;
-    BOOL rebuild = preview.rainbowEnabled != (self.rainbowEnableButton.state == NSControlStateValueOn)
+    BOOL randomDirections = self.randomDirectionsButton.state == NSControlStateValueOn;
+    self.angleButton.enabled = !randomDirections;
+    self.invertHorizontalButton.enabled = !randomDirections;
+    self.invertVerticalButton.enabled = !randomDirections;
+    BOOL rebuild = preview.randomDirections != randomDirections
+        || preview.rainbowEnabled != (self.rainbowEnableButton.state == NSControlStateValueOn)
         || preview.regularSquidChanceDenominator != self.chanceField.integerValue
         || preview.rainbowSquidChanceDenominator != self.rainbowChanceField.integerValue;
     CGFloat oldSpeed = preview.speedPercent;
@@ -1299,6 +1389,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
         ? GlowSquidMotionStyleOriginal
         : GlowSquidMotionStyleSmooth;
     preview.angleEnabled = self.angleButton.state == NSControlStateValueOn;
+    preview.randomDirections = randomDirections;
     preview.invertHorizontal = self.invertHorizontalButton.state == NSControlStateValueOn;
     preview.invertVertical = self.invertVerticalButton.state == NSControlStateValueOn;
     preview.regularSquidChanceDenominator = MIN(MAX(self.chanceField.integerValue, 1), 1000000);
@@ -1353,6 +1444,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [self.settingsSheet makeFirstResponder:nil];
     [self updateMotionButtons:GlowSquidMotionStyleOriginal];
     self.angleButton.state = NSControlStateValueOn;
+    self.randomDirectionsButton.state = NSControlStateValueOff;
     self.invertHorizontalButton.state = NSControlStateValueOff;
     self.invertVerticalButton.state = NSControlStateValueOff;
     self.countSlider.integerValue = 15;
@@ -1445,7 +1537,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [self closeColorWells];
     [self.settingsSheet makeFirstResponder:nil];
     [self syncSettingsPreview];
-    GoldenGateGlowSquidViewV293 *draft = (GoldenGateGlowSquidViewV293 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV300 *draft = (GoldenGateGlowSquidViewV300 *)self.settingsPreview;
     ScreenSaverDefaults *defaults = self.preferences;
     [defaults setInteger:draft.regularSquidChanceDenominator forKey:@"RegularSquidChanceDenominator"];
     [defaults setObject:draft.spaceOptions.values forKey:@"SpaceOptions"];
@@ -1463,6 +1555,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [defaults setDouble:draft.speedPercent forKey:@"SpeedPercent"];
     [defaults setInteger:draft.motionStyle forKey:@"MotionStyle"];
     [defaults setBool:draft.angleEnabled forKey:@"AngleEnabled"];
+    [defaults setBool:draft.randomDirections forKey:@"RandomDirections"];
     [defaults setBool:draft.invertHorizontal forKey:@"InvertHorizontal"];
     [defaults setBool:draft.invertVertical forKey:@"InvertVertical"];
     [self reloadPlaybackPreferences];

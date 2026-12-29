@@ -110,6 +110,10 @@ int main(int argc, const char *argv[]) {
         [[owner valueForKey:@"orbitPopup"] selectItemAtIndex:1];
         [[owner valueForKey:@"collisionPopup"] selectItemAtIndex:2];
         [[owner valueForKey:@"meteorButton"] setState:YES];
+        NSButton *hide = [owner valueForKey:@"hideSquidsButton"];
+        hide.state = NSControlStateValueOn;
+        NSButton *random = [owner valueForKey:@"randomDirectionsButton"];
+        random.state = NSControlStateValueOn;
         NSArray<NSSlider *> *controls = [owner valueForKey:@"spaceSliders"];
         NSArray *values = @[@61, @123, @4, @130, @800, @92];
         for (NSUInteger i=0; i<values.count; i++) controls[i].integerValue = [values[i] integerValue];
@@ -122,6 +126,8 @@ int main(int argc, const char *argv[]) {
         for (ScreenSaverView *v in @[playback, space]) {
             NSDictionary *options = [v valueForKeyPath:@"spaceOptions.values"];
             NSCAssert([[v valueForKey:@"backgroundStyle"] integerValue] == 6, @"Planets survives restart");
+            NSCAssert([[v valueForKey:@"randomDirections"] boolValue], @"Random directions survive restart");
+            NSCAssert([options[@"HideSquids"] boolValue], @"Planets-only playback survives restart");
             NSCAssert([options[@"Motion"] integerValue] == 3 && [options[@"Meteors"] boolValue], @"Collision and meteor options persist");
             NSArray *keys = @[@"Opacity", @"Speed", @"Frequency", @"Scale", @"Stars", @"Brightness"];
             NSCAssert([[options objectsForKeys:keys notFoundMarker:NSNull.null] isEqual:values], @"All space sliders persist");
@@ -129,10 +135,10 @@ int main(int argc, const char *argv[]) {
         }
         [owner configureSheet];
         [NSApp sendAction:NSSelectorFromString(@"restoreDefaults:") to:owner from:nil];
-        NSCAssert(style.indexOfSelectedItem == 0 && ![[owner valueForKey:@"meteorButton"] state] && controls[2].integerValue == 3, @"Reset includes space");
+        NSCAssert(style.indexOfSelectedItem == 0 && !hide.state && !random.state && ![[owner valueForKey:@"meteorButton"] state] && controls[2].integerValue == 3, @"Reset includes space");
         [NSApp sendAction:NSSelectorFromString(@"cancelSettings:") to:owner from:nil];
         [owner configureSheet];
-        NSCAssert(style.indexOfSelectedItem == 6 && controls[2].integerValue == 4, @"Cancel preserves planet settings");
+        NSCAssert(style.indexOfSelectedItem == 6 && hide.state && random.state && controls[2].integerValue == 4, @"Cancel preserves planet settings");
         [NSApp sendAction:NSSelectorFromString(@"cancelSettings:") to:owner from:nil];
         [owner configureSheet];
         [[owner valueForKey:@"collisionPopup"] selectItemAtIndex:1];

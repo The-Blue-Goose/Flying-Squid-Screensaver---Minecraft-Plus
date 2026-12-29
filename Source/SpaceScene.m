@@ -23,6 +23,7 @@ static NSInteger Setting(NSDictionary *v, NSString *key, NSInteger initial, NSIn
     if ((self = [super init])) {
         _motion = Setting(v, @"Motion", GSOrbitTogether, 0, GSOrbitExplode);
         _meteors = Setting(v, @"Meteors", 0, 0, 1);
+        _hideSquids = Setting(v, @"HideSquids", 0, 0, 1);
         _frequency = Setting(v, @"Frequency", Setting(v, @"Count", 3, 1, 6), 1, 8);
         _scale = Setting(v, @"Scale", 100, 60, 140);
         _speed = Setting(v, @"Speed", 100, 0, 300);
@@ -35,7 +36,8 @@ static NSInteger Setting(NSDictionary *v, NSString *key, NSInteger initial, NSIn
     return self;
 }
 - (NSDictionary *)values {
-    return @{@"Motion":@(_motion), @"Meteors":@(_meteors), @"Frequency":@(_frequency),
+    return @{@"Motion":@(_motion), @"Meteors":@(_meteors), @"HideSquids":@(_hideSquids),
+             @"Frequency":@(_frequency),
              @"Scale":@(_scale), @"Speed":@(_speed), @"Opacity":@(_opacity),
              @"Stars":@(_stars), @"Brightness":@(_brightness),
              @"Sky":RGB(_skyColor), @"Starlight":RGB(_starColor)};

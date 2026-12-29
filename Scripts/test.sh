@@ -26,6 +26,7 @@ for cpu in "$@"; do
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.glowsquid.test.$(uuidgen)" "$saver/Contents/Info.plist"
   codesign --force --sign - "$saver"
   arch "-$cpu" "$RUN_DIR/OrbitTest"
+  arch "-$cpu" "$RUN_DIR/DirectionHost" "$saver"
   arch "-$cpu" "$RUN_DIR/BackgroundHost" "$saver" "$output"
   arch "-$cpu" "$RUN_DIR/SettingsHost" "$saver" "$output/settings.png"
   arch "-$cpu" "$RUN_DIR/TestHost" "$saver" "$output/playback.png"

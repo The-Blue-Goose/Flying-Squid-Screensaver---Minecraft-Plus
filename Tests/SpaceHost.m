@@ -34,6 +34,32 @@ int main(int argc, const char *argv[]) {
         [sheet orderFront:nil];
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.35]];
         [Render(sheet.contentView) writeToFile:[output stringByAppendingPathComponent:@"planet-settings.png"] atomically:YES];
+        NSButton *hide = [view valueForKey:@"hideSquidsButton"];
+        NSCAssert(hide.superview == panel && !hide.state, @"Hide squids is opt-in on Planets");
+        ScreenSaverView *preview = [view valueForKey:@"settingsPreview"];
+        NSData *visible = Render(preview);
+        hide.state = NSControlStateValueOn;
+        Change(hide);
+        NSCAssert([[preview valueForKeyPath:@"spaceOptions.hideSquids"] boolValue] &&
+                  ![[view valueForKeyPath:@"spaceOptions.hideSquids"] boolValue], @"Hide only affects the draft until Save");
+        NSCAssert(![visible isEqual:Render(preview)], @"Preview hides the squid layer immediately");
+        [Render(sheet.contentView) writeToFile:[output stringByAppendingPathComponent:@"hide-squids.png"] atomically:YES];
+        hide.state = NSControlStateValueOff;
+        Change(hide);
+        NSCAssert([visible isEqual:Render(preview)], @"Showing squids again preserves the scene");
+        NSButton *random = [view valueForKey:@"randomDirectionsButton"];
+        NSButton *angle = [view valueForKey:@"angleButton"];
+        NSCAssert(!random.state && angle.enabled && angle.state, @"Shared directions by default");
+        random.state = YES;
+        Change(random);
+        NSCAssert(!angle.enabled && ![[view valueForKey:@"invertHorizontalButton"] isEnabled]
+                  && ![[view valueForKey:@"invertVerticalButton"] isEnabled], @"Random overrides shared controls");
+        NSCAssert([[preview valueForKey:@"randomDirections"] boolValue] && ![[view valueForKey:@"randomDirections"] boolValue],
+                  @"Direction changes stay in the preview");
+        [Render(sheet.contentView) writeToFile:[output stringByAppendingPathComponent:@"random-directions.png"] atomically:YES];
+        random.state = NO;
+        Change(random);
+        NSCAssert(angle.enabled && angle.state, @"Diagonal preference retained");
         tabs.selectedSegment = 0;
         Change(tabs);
         NSCAssert(panel.hidden && ![[view valueForKey:@"countSlider"] isHidden], @"Squid controls still available");
@@ -63,7 +89,23 @@ int main(int argc, const char *argv[]) {
 
         [view setValue:@6 forKey:@"backgroundStyle"];
         [view setValue:@303 forKey:@"deepSeed"];
-        [Render(view) writeToFile:[output stringByAppendingPathComponent:@"planets.png"] atomically:YES];
+        NSData *school = Render(view);
+        [school writeToFile:[output stringByAppendingPathComponent:@"planets.png"] atomically:YES];
+        options.hideSquids = YES;
+        NSData *spaceOnly = Render(view);
+        NSCAssert(![spaceOnly isEqual:school], @"Playback hides squids");
+        [spaceOnly writeToFile:[output stringByAppendingPathComponent:@"planets-only.png"] atomically:YES];
+        [view setValue:@0 forKey:@"backgroundStyle"];
+        NSData *solid = Render(view);
+        options.hideSquids = NO;
+        NSCAssert([solid isEqual:Render(view)], @"Other environments ignore Hide squids");
+        [view setValue:@6 forKey:@"backgroundStyle"];
+        NSCAssert([school isEqual:Render(view)], @"Toggling preserves the school");
+        NSMutableArray *swimmers = [view valueForKey:@"squids"];
+        NSArray *saved = [swimmers copy];
+        [swimmers removeAllObjects];
+        NSCAssert([spaceOnly isEqual:Render(view)], @"Hidden playback matches a scene with no squids");
+        [swimmers addObjectsFromArray:saved];
         options.meteors = YES;
         GSSpaceScene *scene = [view valueForKey:@"scene"];
         [scene advance:0 size:view.bounds.size options:options];

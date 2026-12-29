@@ -7,7 +7,7 @@
   <key>CFBundleDisplayName</key>
   <string>Glow Squids</string>
   <key>CFBundleExecutable</key>
-  <string>GlowSquidsV293</string>
+  <string>GlowSquidsV300</string>
   <key>CFBundleIdentifier</key>
   <string>local.glowsquid.golden-gate.v28.screensaver</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -19,12 +19,12 @@
   <key>CFBundlePackageType</key>
   <string>BNDL</string>
   <key>CFBundleShortVersionString</key>
-  <string>29.3</string>
+  <string>30.0</string>
   <key>CFBundleVersion</key>
-  <string>29.3</string>
+  <string>30.0</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSPrincipalClass</key>
-  <string>GoldenGateGlowSquidViewV293</string>
+  <string>GoldenGateGlowSquidViewV300</string>
 </dict>
 </plist>
