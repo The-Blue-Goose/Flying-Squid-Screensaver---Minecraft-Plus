@@ -27,6 +27,7 @@ static NSInteger Setting(NSDictionary *v, NSString *key, NSInteger initial, NSIn
         _frequency = Setting(v, @"Frequency", Setting(v, @"Count", 3, 1, 6), 1, 8);
         _scale = Setting(v, @"Scale", 100, 60, 140);
         _speed = Setting(v, @"Speed", 100, 0, 300);
+        _explosionSpeed = Setting(v, @"ExplosionSpeed", 60, 25, 150);
         _opacity = Setting(v, @"Opacity", 82, 0, 100);
         _stars = Setting(v, @"Stars", 360, 0, 1600);
         _brightness = Setting(v, @"Brightness", 76, 0, 100);
@@ -37,7 +38,7 @@ static NSInteger Setting(NSDictionary *v, NSString *key, NSInteger initial, NSIn
 }
 - (NSDictionary *)values {
     return @{@"Motion":@(_motion), @"Meteors":@(_meteors), @"HideSquids":@(_hideSquids),
-             @"Frequency":@(_frequency),
+             @"Frequency":@(_frequency), @"ExplosionSpeed":@(_explosionSpeed),
              @"Scale":@(_scale), @"Speed":@(_speed), @"Opacity":@(_opacity),
              @"Stars":@(_stars), @"Brightness":@(_brightness),
              @"Sky":RGB(_skyColor), @"Starlight":RGB(_starColor)};
@@ -56,6 +57,7 @@ static double Random01(uint64_t i) {
 typedef NS_ENUM(int, Surface) { Gas, Ringed, Ocean, Rocky };
 typedef struct {
     double x,y,vx,vy,radius,baseRadius;
+    double nx,ny,contactAge,squeeze,departure;
     uint64_t seed;
     Surface surface;
     int palette;
@@ -143,12 +145,17 @@ static NSBitmapImageRep *World(GSBody body) {
 
 // Each impact uses the actual planet pixels. A jittered Voronoi partition
 // gives the fragments jagged boundaries that line up before they separate.
-enum { MaxWorlds=12, GridX=16, GridY=9, Canvas=336 };
+enum { MaxWorlds=12, GridX=16, GridY=9 };
 static double Unit(double v) { return MIN(1.0,MAX(0.0,v)); }
+static double Smooth(double t) { t=Unit(t); return t*t*(3-2*t); }
+static const double BreakupDuration=3.6;
 
 typedef struct {
     double x,y,vx,vy,spin,delay,life;
-    double shear,sn,tx,ty,heat,fade;
+    double angle,tx,ty,heat,fade;
+    int left,top,right,bottom;
+    BOOL occupied;
+    unsigned char *data;
 } Fragment;
 typedef struct {
     short x,y;
@@ -166,7 +173,7 @@ typedef struct {
     Fragment _parts[GridX*GridY];
     NSMutableData *_pixels;
     int _length;
-    NSBitmapImageRep *_frame;
+    NSBitmapImageRep *_tiles[GridX*GridY];
     double _nx,_ny;
 }
 
@@ -176,9 +183,7 @@ typedef struct {
     double d=MAX(0.00001,hypot(other.x-p.x,other.y-p.y));
     _nx=(other.x-p.x)/d;
     _ny=(p.y-other.y)/d; // Bitmap rows run downwards.
-    _frame=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:Canvas pixelsHigh:Canvas
-        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-    if (!_frame || !art) return nil;
+    if (!art) return nil;
     for (int i=0;i<GridX*GridY;i++) {
         uint64_t s=p.seed+1000+i*19;
         Fragment *f=&_parts[i];
@@ -209,6 +214,15 @@ typedef struct {
                 second=nearest; nearest=dist; v->piece=i;
             } else if (dist<second) second=dist;
         }
+        Fragment *f=&_parts[v->piece];
+        if (!f->occupied) {
+            f->left=f->right=v->x;
+            f->top=f->bottom=v->y;
+            f->occupied=YES;
+        } else {
+            f->left=MIN(f->left,v->x); f->right=MAX(f->right,v->x);
+            f->top=MIN(f->top,v->y); f->bottom=MAX(f->bottom,v->y);
+        }
         double noise=Random01(p.seed+row*256+col);
         v->seam=Unit(1-(sqrt(second)-sqrt(nearest))/3.8);
         v->core=Unit(1-hypot(v->x,v->y)/39+noise*0.17);
@@ -216,65 +230,123 @@ typedef struct {
         v->arrival=fromImpact*0.0055+noise*0.048;
         if (fromImpact<23) v->core=MAX(v->core,1-fromImpact/26);
     }
+    // Build tight textures once. The original colors and fracture edges
+    // stay fixed in local coordinates as each piece moves through the sky.
+    for (int i=0;i<GridX*GridY;i++) {
+        Fragment *f=&_parts[i];
+        if (!f->occupied) continue;
+        int width=f->right-f->left+1, height=f->bottom-f->top+1;
+        _tiles[i]=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width pixelsHigh:height
+            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+            bytesPerRow:width*4 bitsPerPixel:0];
+        if (!_tiles[i]) return nil;
+        memset(_tiles[i].bitmapData,0,height*width*4);
+    }
     return self;
 }
 
 - (void)drawAtAge:(double)t context:(CGContextRef)context side:(double)side {
-    memset(_frame.bitmapData,0,_frame.bytesPerRow*Canvas);
     for (int i=0;i<GridX*GridY;i++) {
         Fragment *f=&_parts[i];
+        if (!f->occupied) continue;
         double age=MAX(0,t-f->delay);
-        double travel=log1p(age*1.4)/1.4;
-        f->shear=-tan(f->spin*travel/2); f->sn=sin(f->spin*travel);
+        // Reacquire the writable storage after the previous CGImage snapshot.
+        f->data=_tiles[i].bitmapData;
+        // A short ease-in releases each shard from the crust, followed by
+        // gentle deceleration. Transforms remain fractional until rasterized.
+        double travel=log1p((age-0.08*(-expm1(-age/0.08)))*1.4)/1.4;
+        f->angle=f->spin*travel;
         f->tx=f->x+travel*f->vx; f->ty=f->y+travel*f->vy;
         f->heat=Unit(1-age/f->life);
-        f->fade=Unit((f->life-age)*1.6);
+        f->fade=Smooth((f->life-age)*1.6);
     }
-    unsigned char *data=_frame.bitmapData;
     CrustPixel *pixels=_pixels.mutableBytes;
     for (int i=0;i<_length;i++) {
         CrustPixel v=pixels[i];
-        Fragment f=_parts[v.piece];
-        if (f.fade<=0) continue;
-        // Three reversible integer shears rotate a pixel grid without leaving
-        // holes or drawing the same pixel twice inside a rotating shard.
-        int x=v.x-lrint(f.x), y=v.y-lrint(f.y);
-        x+=lrint(y*f.shear);
-        y+=lrint(x*f.sn);
-        x+=lrint(y*f.shear);
-        int col=Canvas/2+lrint(f.tx)+x;
-        int row=Canvas/2+lrint(f.ty)+y;
-        if (col<0 || row<0 || col>=Canvas || row>=Canvas) continue;
-        double wave=Unit((t-v.arrival)*6);
-        double heat=wave*Unit(0.14+v.seam*0.76+v.core*1.55)*f.heat;
-        double crust=(1-wave*0.78)*f.heat;
-        unsigned char *out=data+row*_frame.bytesPerRow+4*col;
-        out[0]=MIN(255,crust*v.rgb[0]+heat*415);
-        out[1]=MIN(255,crust*v.rgb[1]+heat*heat*(94+125*v.core));
-        out[2]=MIN(255,crust*v.rgb[2]+heat*heat*heat*(12+70*v.core));
-        if (f.fade<1) for (int c=0;c<3;c++) out[c]*=f.fade;
-        out[3]=lrint(255*f.fade);
+        Fragment *f=&_parts[v.piece];
+        if (f->fade<=0) continue;
+        double wave=Smooth((t-v.arrival)*6);
+        double heat=wave*Unit(0.14+v.seam*0.76+v.core*1.55)*f->heat;
+        double crust=(1-wave*0.78)*f->heat;
+        int offset=(v.y-f->top)*(f->right-f->left+1)+(v.x-f->left);
+        unsigned char *out=f->data+4*offset;
+        out[0]=lrint(f->fade*MIN(255,crust*v.rgb[0]+heat*415));
+        out[1]=lrint(f->fade*MIN(255,crust*v.rgb[1]+heat*heat*(94+125*v.core)));
+        out[2]=lrint(f->fade*MIN(255,crust*v.rgb[2]+heat*heat*heat*(12+70*v.core)));
+        out[3]=lrint(255*f->fade);
     }
-    // A brief spray of molten droplets radiates from the point of contact.
+    CGContextSaveGState(context);
+    double scale=_body.radius*side/48;
+    CGContextTranslateCTM(context,(_body.x+_body.vx*t)*side,(_body.y+_body.vy*t)*side);
+    CGContextScaleCTM(context,scale,scale);
+    for (int i=0;i<GridX*GridY;i++) {
+        Fragment *f=&_parts[i];
+        if (!f->occupied || f->fade<=0) continue;
+        CGContextSaveGState(context);
+        CGContextTranslateCTM(context,f->tx,-f->ty);
+        CGContextRotateCTM(context,-f->angle);
+        CGRect dst=CGRectMake(f->left-f->x,f->y-f->bottom-1,f->right-f->left+1,f->bottom-f->top+1);
+        CGContextDrawImage(context,dst,_tiles[i].CGImage);
+        CGContextRestoreGState(context);
+    }
+    // Keep sparks on the same clock and coordinate system as the debris.
     for (int i=0;i<145;i++) {
         uint64_t seed=_body.seed+16000+i*7;
         double age=t-Random01(seed)*0.42;
         if (age<=0) continue;
         double heat=Unit(1-age/(0.6+1.6*Random01(seed+1)));
+        if (heat<=0) continue;
         double angle=Random01(seed+2)*M_PI*2;
         double dist=(35+125*Random01(seed+3))*log1p(age);
-        int col=Canvas/2+lrint(_nx*48+dist*cos(angle));
-        int row=Canvas/2+lrint(_ny*48+dist*sin(angle));
-        if (heat<0.08 || col<0 || row<0 || col>=Canvas || row>=Canvas) continue;
-        unsigned char *out=data+row*_frame.bytesPerRow+4*col;
-        out[0]=255*heat; out[1]=190*heat*heat; out[2]=74*heat*heat; out[3]=255*heat;
+        double x=_nx*48+dist*cos(angle), y=_ny*48+dist*sin(angle);
+        CGContextSetRGBFillColor(context,1,0.745*heat,0.29*heat,heat);
+        CGContextFillRect(context,CGRectMake(x-0.5,-y-0.5,1,1));
     }
-    // The fragments cool to charcoal and dissolve into the sky.
-    double scale=_body.radius*side/48, width=round(Canvas*scale);
-    double cx=round((_body.x+_body.vx*t)*side), cy=round((_body.y+_body.vy*t)*side);
-    CGContextDrawImage(context,CGRectMake(cx-width/2,cy-width/2,width,width),_frame.CGImage);
+    CGContextRestoreGState(context);
 }
 @end
+
+// Keep the elastic impulse for the trajectory. During contact, ease the
+// visible surfaces inward along their shared normal, then release them.
+static const double ContactTime=1.55;
+static double Compression(GSBody p) {
+    double phase=p.contactAge/ContactTime;
+    if (!p.squeeze || phase>=1) return 0;
+    return p.squeeze*(phase<0.43 ? Smooth(phase/0.43) : Smooth((1-phase)/0.57));
+}
+
+static void DrawWorld(CGContextRef context, NSRect bounds, double side, GSBody p, NSBitmapImageRep *art) {
+    if (!art) return;
+    double r=p.radius*side, rx=r*art.pixelsWide/art.pixelsHigh;
+    double cx=p.x*side, cy=p.y*side;
+    double strain=Compression(p);
+    if (strain<=0) {
+        NSRect dest=NSMakeRect(cx-rx,cy-r,2*rx,2*r);
+        if (NSIntersectsRect(dest,bounds)) CGContextDrawImage(context,dest,art.CGImage);
+        return;
+    }
+    // Keep the two faces touching through compression. Let the post-impact
+    // velocities take over smoothly as both bodies recover their shape.
+    double release=Smooth((p.contactAge/ContactTime-0.43)/0.57);
+    double offset=r*strain+side*p.departure*p.contactAge*(1-release);
+    CGContextSaveGState(context);
+    CGContextTranslateCTM(context,cx+p.nx*offset,cy+p.ny*offset);
+    double axis=atan2(p.ny,p.nx);
+    CGContextRotateCTM(context,axis);
+    CGContextScaleCTM(context,1-strain,1/sqrt(1-strain));
+    CGContextRotateCTM(context,-axis);
+    CGContextDrawImage(context,CGRectMake(-rx,-r,2*rx,2*r),art.CGImage);
+    CGContextRestoreGState(context);
+}
+
+static void BeginContact(GSBody *p,double nx,double ny,double closing,double weight) {
+    double squeeze=0.085*Unit(closing/0.018)*(0.65+0.55*weight);
+    if (squeeze<Compression(*p)) return;
+    p->nx=nx; p->ny=ny;
+    p->contactAge=0;
+    p->squeeze=squeeze;
+    p->departure=closing*weight;
+}
 
 static void Bounce(GSBody *a, GSBody *b) {
     double dx=b->x-a->x, dy=b->y-a->y, distance=hypot(dx,dy);
@@ -288,6 +360,8 @@ static void Bounce(GSBody *a, GSBody *b) {
     b->x+=nx*overlap*wb; b->y+=ny*overlap*wb;
     double closing=(a->vx-b->vx)*nx+(a->vy-b->vy)*ny;
     if (closing<=0) return;
+    BeginContact(a,nx,ny,closing,wa);
+    BeginContact(b,-nx,-ny,closing,wb);
     a->vx-=2*closing*nx*wa; a->vy-=2*closing*ny*wa;
     b->vx+=2*closing*nx*wb; b->vy+=2*closing*ny*wb;
 }
@@ -297,7 +371,7 @@ static void Bounce(GSBody *a, GSBody *b) {
     GSBody _worlds[MaxWorlds];
     NSBitmapImageRep *_art[MaxWorlds];
     GSBreakup *_breakup[MaxWorlds];
-    double _impactTime[MaxWorlds];
+    double _impactAge[MaxWorlds];
     NSSize _size;
     NSInteger _mode, _frequency;
     double _time, _meteorStart, _untilArrival;
@@ -305,7 +379,10 @@ static void Bounce(GSBody *a, GSBody *b) {
     BOOL _showMeteors;
     int _lastPalette;
     GSBreakup *_demo[2];
-    double _demoStart;
+    GSBody _demoBodies[2];
+    NSBitmapImageRep *_demoArt[2];
+    GSOrbitMode _demoMode;
+    double _demoAge;
 }
 
 - (instancetype)initWithSeed:(uint64_t)seed {
@@ -368,13 +445,13 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
     GSBody p=_worlds[i];
     if (!_art[i]) _art[i]=World(p);
     _breakup[i]=[[GSBreakup alloc] initWithBody:p toward:other artwork:_art[i]];
-    _impactTime[i]=_time;
+    _impactAge[i]=0;
     _worlds[i].active=NO;
     _art[i]=nil;
 }
 
 - (void)previewImpact {
-    if (_mode!=GSOrbitExplode || _size.width<=0 || _size.height<=0) return;
+    if ((_mode!=GSOrbitExplode && _mode!=GSOrbitBounce) || _size.width<=0 || _size.height<=0) return;
     double side=MIN(_size.width,_size.height);
     GSBody a=_worlds[0], b=_worlds[1];
     if (!b.radius) {
@@ -384,14 +461,44 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
     a.x=_size.width/(2*side)-a.radius;
     b.x=_size.width/(2*side)+b.radius;
     a.y=b.y=_size.height/(2*side);
-    _demoStart=_time;
-    _demo[0]=[[GSBreakup alloc] initWithBody:a toward:b artwork:World(a)];
-    _demo[1]=[[GSBreakup alloc] initWithBody:b toward:a artwork:World(b)];
+    _demoMode=_mode;
+    _demoAge=0;
+    _demoArt[0]=World(a);
+    _demoArt[1]=World(b);
+    if (_mode==GSOrbitBounce) {
+        a.squeeze=b.squeeze=0;
+        a.vx=0.012; b.vx=-0.012; a.vy=b.vy=0;
+        // Begin just before contact and run the same solver as playback.
+        a.x-=0.01; b.x+=0.01;
+        _demoBodies[0]=a; _demoBodies[1]=b;
+    } else {
+        _demo[0]=[[GSBreakup alloc] initWithBody:a toward:b artwork:_demoArt[0]];
+        _demo[1]=[[GSBreakup alloc] initWithBody:b toward:a artwork:_demoArt[1]];
+    }
+}
+
+- (void)advanceDemo:(double)dt explosionDelta:(double)explosionDelta {
+    if (!_demoMode) return;
+    BOOL bounce=_demoMode==GSOrbitBounce;
+    _demoAge+=bounce ? dt : explosionDelta;
+    if (_mode!=_demoMode || _demoAge>=(bounce ? 4.0 : BreakupDuration)) {
+        _demoMode=0;
+        _demo[0]=nil; _demo[1]=nil;
+        _demoArt[0]=nil; _demoArt[1]=nil;
+    } else if (bounce && dt>0) {
+        for (int i=0;i<2;i++) {
+            _demoBodies[i].x+=_demoBodies[i].vx*dt;
+            _demoBodies[i].contactAge+=dt;
+        }
+        Bounce(&_demoBodies[0],&_demoBodies[1]);
+    }
 }
 
 - (void)advance:(NSTimeInterval)dt size:(NSSize)size options:(GSSpaceOptions *)o {
     if (size.width<=0 || size.height<=0) return;
     _time+=dt;
+    // Integrate the rate so changing it mid-explosion never skips or rewinds.
+    double explosionDelta=dt*o.explosionSpeed/100.0;
     if (o.meteors && !_showMeteors) _meteorStart=_time+0.65;
     _showMeteors=o.meteors;
     if (_showMeteors && _time>_meteorStart+11) {
@@ -416,7 +523,10 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
     }
     int available=-1;
     for (int i=0;i<MaxWorlds;i++) {
-        if (_breakup[i] && _time-_impactTime[i]>3.6) _breakup[i]=nil;
+        if (_breakup[i]) {
+            _impactAge[i]+=explosionDelta;
+            if (_impactAge[i]>=BreakupDuration) _breakup[i]=nil;
+        }
         GSBody *p=&_worlds[i];
         if (!p->active) {
             if (!_breakup[i] && available<0) available=i;
@@ -428,7 +538,11 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
             p->y*=h*prior/previous.height;
         }
         p->radius=p->baseRadius*o.scale/100;
-        if (_mode!=o.motion) SetVelocity(p,o.motion);
+        if (_mode!=o.motion) {
+            p->squeeze=0;
+            SetVelocity(p,o.motion);
+        }
+        if (p->squeeze && (p->contactAge+=travel)>=ContactTime) p->squeeze=0;
         p->x+=p->vx*travel;
         p->y+=p->vy*travel;
         double rx=p->radius*(p->surface==Ringed ? 1.86 : 1.01);
@@ -439,9 +553,7 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
         }
     }
     _mode=o.motion;
-    if (_mode!=GSOrbitExplode || _time-_demoStart>3.6) {
-        _demo[0]=nil; _demo[1]=nil;
-    }
+    [self advanceDemo:dt explosionDelta:explosionDelta];
     if (_mode==GSOrbitBounce && travel>0) {
         for (int pass=0;pass<4;pass++) {
             for (int i=0;i<MaxWorlds;i++) for (int j=0;j<i;j++) {
@@ -477,11 +589,14 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
 }
 
 #if defined(GS_TEST_PHYSICS)
-- (BOOL)demoActive { return _demo[0]!=nil; }
+- (BOOL)demoActive { return _demoMode!=0; }
+- (double)demoAge { return _demoAge; }
+- (double)demoCompression { return Compression(_demoBodies[0]); }
 - (BOOL)bounceTest {
     GSBody a={.x=0,.vx=1,.radius=1}, b={.x=1.95,.vx=-1,.radius=1};
     Bounce(&a,&b);
-    return a.vx==-1 && b.vx==1 && fabs(b.x-a.x-2)<1e-6;
+    return a.vx==-1 && b.vx==1 && fabs(b.x-a.x-2)<1e-6 &&
+        a.squeeze>0 && a.nx==1 && b.nx==-1 && a.squeeze==b.squeeze;
 }
 - (int)activeCount {
     int n=0;
@@ -539,8 +654,11 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
     CGContextSaveGState(context);
     CGContextSetInterpolationQuality(context,kCGInterpolationNone);
     CGContextSetAlpha(context,o.opacity/100.0);
-    if (_demo[0]) {
-        for (int i=0;i<2;i++) [_demo[i] drawAtAge:_time-_demoStart context:context side:side];
+    if (_demoMode) {
+        for (int i=0;i<2;i++) {
+            if (_demoMode==GSOrbitBounce) DrawWorld(context,bounds,side,_demoBodies[i],_demoArt[i]);
+            else [_demo[i] drawAtAge:_demoAge context:context side:side];
+        }
         CGContextRestoreGState(context);
         return;
     }
@@ -557,16 +675,12 @@ static void SetVelocity(GSBody *p, GSOrbitMode mode) {
     for (int k=0;k<count;k++) {
         int i=order[k];
         if (_breakup[i]) {
-            [_breakup[i] drawAtAge:_time-_impactTime[i] context:context side:side];
+            [_breakup[i] drawAtAge:_impactAge[i] context:context side:side];
             continue;
         }
         GSBody p=_worlds[i];
         if (!_art[i]) _art[i]=World(p);
-        NSBitmapImageRep *art=_art[i];
-        if (!art) continue;
-        double r=round(p.radius*side), rx=round(r*art.pixelsWide/art.pixelsHigh);
-        NSRect dest=NSMakeRect(round(p.x*side)-rx,round(p.y*side)-r,2*rx,2*r);
-        if (NSIntersectsRect(dest,bounds)) CGContextDrawImage(context,dest,art.CGImage);
+        DrawWorld(context,bounds,side,p,_art[i]);
     }
     CGContextRestoreGState(context);
 }

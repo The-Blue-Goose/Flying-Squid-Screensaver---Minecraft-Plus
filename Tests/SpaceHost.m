@@ -74,12 +74,20 @@ int main(int argc, const char *argv[]) {
         [collide selectItemAtIndex:1];
         Change(collide);
         NSCAssert(draft.motion==GSOrbitBounce, @"Bounce is still available");
+        NSSlider *rate = [view valueForKey:@"spaceSliders"][6];
+        NSButton *demoButton = [view valueForKey:@"previewImpactButton"];
+        NSCAssert(rate.hidden && !demoButton.hidden, @"Bounce has a preview without the speed slider");
+        Change(demoButton);
         [collide selectItemAtIndex:2];
         meteor.state = YES;
         Change(collide);
         NSCAssert(draft.motion == GSOrbitExplode && draft.meteors && !options.meteors, @"Draft is isolated");
-        NSButton *demoButton = [view valueForKey:@"previewImpactButton"];
-        NSCAssert(!demoButton.hidden, @"Collision demo is available");
+        NSCAssert(!demoButton.hidden && !rate.hidden && rate.integerValue==60, @"Explosion speed default");
+        rate.integerValue=25;
+        Change(rate);
+        NSCAssert(draft.explosionSpeed==25 && options.explosionSpeed==60, @"Only preview changes");
+        rate.integerValue=60;
+        Change(rate);
         [Render(sheet.contentView) writeToFile:[output stringByAppendingPathComponent:@"collisions.png"] atomically:YES];
         Change(demoButton);
         [direction selectItemAtIndex:0];
@@ -147,13 +155,13 @@ int main(int argc, const char *argv[]) {
         NSData *before=Render(view);
         NSCAssert(![before isEqual:still], @"A fresh seed changes the visible planets");
         scene=[view valueForKey:@"scene"];
-        for (int i=0;i<300;i++) [scene advance:1.0/30 size:view.bounds.size options:options];
+        for (int i=0;i<311;i++) [scene advance:1.0/30 size:view.bounds.size options:options];
         NSData *impact=Render(view);
         [impact writeToFile:[output stringByAppendingPathComponent:@"impact.png"] atomically:YES];
         [scene advance:1 size:view.bounds.size options:options];
         NSCAssert(![impact isEqual:Render(view)], @"Fractures move during an impact");
         [scene previewImpact];
-        [scene advance:0.49 size:view.bounds.size options:options];
+        [scene advance:0.49*100/options.explosionSpeed size:view.bounds.size options:options];
         NSBitmapImageRep *hot=[NSBitmapImageRep imageRepWithData:Render(view)];
         int fire=0;
         for (int y=hot.pixelsHigh/3;y<hot.pixelsHigh*2/3;y+=4)

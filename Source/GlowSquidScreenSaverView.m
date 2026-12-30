@@ -66,7 +66,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     GlowSquidEnvironmentPlanets,
 };
 
-@interface GoldenGateGlowSquidViewV300 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
+@interface GoldenGateGlowSquidViewV301 : ScreenSaverView <NSWindowDelegate, NSTextFieldDelegate>
 @property(nonatomic, strong) NSImage *atlas;
 @property(nonatomic, strong) NSImage *rainbowAtlas;
 @property(nonatomic, strong) NSMutableArray<GlowSquidParticle *> *squids;
@@ -138,12 +138,13 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 @property(nonatomic, strong) NSButton *meteorButton, *hideSquidsButton;
 @property(nonatomic, strong) NSPopUpButton *collisionPopup;
 @property(nonatomic, strong) NSTextField *orbitHint;
+@property(nonatomic, strong) NSTextField *explosionTitle;
 @property(nonatomic, strong) NSPopUpButton *orbitPopup;
 @property(nonatomic, strong) NSArray<NSSlider *> *spaceSliders;
 @property(nonatomic, strong) NSArray<NSTextField *> *spaceLabels;
 @end
 
-@implementation GoldenGateGlowSquidViewV300
+@implementation GoldenGateGlowSquidViewV301
 
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)isPreview {
     self = [super initWithFrame:frame isPreview:isPreview];
@@ -787,7 +788,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 }
 
 - (void)previewImpact:(id)sender {
-    GoldenGateGlowSquidViewV300 *preview=(GoldenGateGlowSquidViewV300 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV301 *preview=(GoldenGateGlowSquidViewV301 *)self.settingsPreview;
     if (!preview.scene) preview.scene = [[GSSpaceScene alloc] initWithSeed:preview.deepSeed];
     [preview.scene advance:0 size:preview.bounds.size options:preview.spaceOptions];
     [preview.scene previewImpact];
@@ -862,16 +863,20 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [content addSubview:self.skyWell];
     NSMutableArray *left=[NSMutableArray arrayWithObjects:sky,self.skyWell,nil];
     NSMutableArray *sliders=[NSMutableArray array], *values=[NSMutableArray array];
-    NSArray *titles=@[@"Planet opacity",@"Drift speed",@"Planet frequency",@"Average size",@"Star count",@"Brightness"];
-    CGFloat rows[]={130,96,389,344,212,167};
-    NSInteger lo[]={0,0,1,60,0,0}, hi[]={100,300,8,140,1600,100};
-    for (NSInteger i=0;i<6;i++) {
+    NSArray *titles=@[@"Planet opacity",@"Drift speed",@"Planet frequency",@"Average size",@"Star count",@"Brightness",@"Explosion speed"];
+    CGFloat rows[]={130,96,389,344,212,167,428};
+    NSInteger lo[]={0,0,1,60,0,0,25}, hi[]={100,300,8,140,1600,100,150};
+    for (NSUInteger i=0;i<titles.count;i++) {
         NSView *parent=i<2 ? content : panel;
         CGFloat x=i<2 ? 26 : 0, y=rows[i];
         NSTextField *title=label(parent,titles[i],x,y+1,135);
         NSSlider *slider=[NSSlider sliderWithValue:lo[i] minValue:lo[i] maxValue:hi[i] target:self action:@selector(backgroundChanged:)];
         slider.frame=NSMakeRect(i<2 ? 145 : 140,y,i<2 ? 206 : 211,26);
         slider.continuous=YES;
+        if (i==6) {
+            self.explosionTitle=title;
+            slider.toolTip=@"Adjust the heat, breakup and fade together. 100% matches version 30.0.";
+        }
         [slider setAccessibilityLabel:titles[i]];
         [parent addSubview:slider];
         NSTextField *value=label(parent,@"",355,y+2,61);
@@ -896,7 +901,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [self.collisionPopup selectItemAtIndex:MAX(0,o.motion-GSOrbitIndependent)];
     self.meteorButton.state=o.meteors;
     self.hideSquidsButton.state = o.hideSquids ? NSControlStateValueOn : NSControlStateValueOff;
-    NSInteger values[]={o.opacity,o.speed,o.frequency,o.scale,o.stars,o.brightness};
+    NSInteger values[]={o.opacity,o.speed,o.frequency,o.scale,o.stars,o.brightness,o.explosionSpeed};
     for (NSUInteger i=0;i<self.spaceSliders.count;i++) self.spaceSliders[i].integerValue=values[i];
     self.spaceTabs.selectedSegment=self.backgroundStylePopup.indexOfSelectedItem==GlowSquidEnvironmentPlanets ? 1 : 0;
 }
@@ -906,10 +911,14 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     self.collisionPopup.enabled=random;
     if (!random) [self.collisionPopup selectItemAtIndex:0];
     o.motion=random ? GSOrbitIndependent+self.collisionPopup.indexOfSelectedItem : GSOrbitTogether;
-    self.previewImpactButton.hidden = o.motion!=GSOrbitExplode;
+    BOOL exploding = o.motion==GSOrbitExplode;
+    self.previewImpactButton.hidden = !exploding && o.motion!=GSOrbitBounce;
+    self.orbitHint.hidden = exploding;
+    self.explosionTitle.hidden = !exploding;
+    self.spaceSliders[6].hidden = !exploding;
+    self.spaceLabels[6].hidden = !exploding;
     self.orbitHint.stringValue=!random ? @"Choose random directions to enable collisions." :
-        o.motion==GSOrbitExplode ? @"Planets break apart on contact. Rings pass through." :
-        o.motion==GSOrbitBounce ? @"Planets bounce off one another. Rings pass through." :
+        o.motion==GSOrbitBounce ? @"Planets compress gently before they rebound. Rings pass through." :
         @"Planets pass each other without changing course.";
     o.meteors=self.meteorButton.state==NSControlStateValueOn;
     o.hideSquids = self.hideSquidsButton.state == NSControlStateValueOn;
@@ -925,6 +934,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     o.scale=lrint(self.spaceSliders[3].doubleValue);
     o.stars=lrint(self.spaceSliders[4].doubleValue);
     o.brightness=lrint(self.spaceSliders[5].doubleValue);
+    o.explosionSpeed=lrint(self.spaceSliders[6].doubleValue);
     [self showSpaceControls:nil];
 }
 
@@ -977,7 +987,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     previewFrame.layer.masksToBounds = YES;
     [content addSubview:previewFrame];
 
-    GoldenGateGlowSquidViewV300 *preview = [[GoldenGateGlowSquidViewV300 alloc]
+    GoldenGateGlowSquidViewV301 *preview = [[GoldenGateGlowSquidViewV301 alloc]
         initWithFrame:NSMakeRect(1, 1, 388, 194) isPreview:YES];
     preview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [previewFrame addSubview:preview];
@@ -1336,7 +1346,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
 }
 
 - (void)syncSettingsPreview {
-    GoldenGateGlowSquidViewV300 *preview = (GoldenGateGlowSquidViewV300 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV301 *preview = (GoldenGateGlowSquidViewV301 *)self.settingsPreview;
     if (!preview || !self.countSlider) return;
     preview.backgroundStyle = self.backgroundStylePopup.indexOfSelectedItem;
     preview.backgroundColor = [[self.backgroundColorWell.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] colorWithAlphaComponent:1.0];
@@ -1537,7 +1547,7 @@ typedef NS_ENUM(NSInteger, GlowSquidEnvironmentStyle) {
     [self closeColorWells];
     [self.settingsSheet makeFirstResponder:nil];
     [self syncSettingsPreview];
-    GoldenGateGlowSquidViewV300 *draft = (GoldenGateGlowSquidViewV300 *)self.settingsPreview;
+    GoldenGateGlowSquidViewV301 *draft = (GoldenGateGlowSquidViewV301 *)self.settingsPreview;
     ScreenSaverDefaults *defaults = self.preferences;
     [defaults setInteger:draft.regularSquidChanceDenominator forKey:@"RegularSquidChanceDenominator"];
     [defaults setObject:draft.spaceOptions.values forKey:@"SpaceOptions"];

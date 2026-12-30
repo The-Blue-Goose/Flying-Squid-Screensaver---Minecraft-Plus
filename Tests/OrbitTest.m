@@ -2,6 +2,8 @@
 
 @interface GSSpaceScene (Test)
 - (BOOL)demoActive;
+- (double)demoAge;
+- (double)demoCompression;
 - (BOOL)bounceTest;
 - (int)activeCount;
 - (int)breakingCount;
@@ -45,11 +47,28 @@ int main(void) {
             }
             printf("One hour, mode %ld: %d impacts, longest empty interval %.1fs\n",(long)mode,encounters,maxEmpty/30.0);
             NSCAssert((encounters>0)==(mode==GSOrbitExplode), @"Only enabled collisions explode");
+            if (mode==GSOrbitBounce) {
+                [scene previewImpact];
+                [scene advance:0.8 size:size options:o];
+                NSCAssert([scene demoCompression]==0, @"No squeeze before contact");
+                for (int j=0;j<22;j++) [scene advance:1.0/30 size:size options:o];
+                NSCAssert([scene demoCompression]>0.04 && [scene demoCompression]<0.11, @"Subtle squeeze");
+                for (int j=0;j<34;j++) [scene advance:1.0/30 size:size options:o];
+                NSCAssert([scene demoCompression]==0, @"Fully round on departure");
+            }
             if (mode==GSOrbitExplode) {
                 [scene previewImpact];
                 NSCAssert([scene demoActive] && [scene bounceTest], @"Impact demo");
                 o.speed=0;
                 [scene advance:4 size:size options:o];
+                NSCAssert([scene demoActive] && fabs([scene demoAge]-2.4)<1e-6, @"Slower default");
+                o.explosionSpeed=25;
+                [scene advance:0 size:size options:o];
+                NSCAssert(fabs([scene demoAge]-2.4)<1e-6, @"Live edits keep explosion progress");
+                for (int j=0;j<60;j++) [scene advance:1.0/30 size:size options:o];
+                NSCAssert(fabs([scene demoAge]-2.9)<1e-6, @"Minimum speed advances independently of drift");
+                o.explosionSpeed=150;
+                [scene advance:0.6 size:size options:o];
                 NSCAssert(![scene breakingCount] && ![scene demoActive], @"Debris fades completely");
             }
         }

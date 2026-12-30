@@ -2,7 +2,7 @@
 
 **[Download for macOS](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest/download/Glow.Squids.pkg)** · [Standalone ZIP](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest/download/Glow.Squids.zip) · [Release notes](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/latest)
 
-Requires macOS 13 or newer on Apple Silicon or Intel. The v30.0 installer is unsigned and may require approval in System Settings.
+Requires macOS 13 or newer on Apple Silicon or Intel. The v30.1 installer is unsigned and may require approval in System Settings.
 
 ![Flying glow squids on a black background](docs/images/screensaver-preview.png)
 
@@ -24,7 +24,14 @@ Silicon (`arm64`) and Intel (`x86_64`) Macs.
 > Dark. Minecraft names, artwork, and related assets belong to their respective
 > owners.
 
-## New in v30.0
+## New in v30.1
+
+Planet collisions now unfold more slowly. Choose **Bounce** for a gentle squeeze
+and rebound, or **Explode** for a wave of heat followed by drifting fragments.
+Use **Preview impact** to try either effect. **Explosion speed** starts at 60%.
+Set it to 100% for the timing from v30.0.
+
+## Squid movement and visibility
 
 Turn on **Random directions** under **Direction** to let each squid pick its own
 route across the screen. For a quiet sky, choose **Environment → Planets** and
@@ -144,9 +151,9 @@ selecting an environment, then click **Save**.
 
 ### Planets
 
-![Two pixel-art planets breaking apart behind the squids](docs/images/planet-impact.png)
+![Two pixel-art planets breaking apart under a ringed planet](docs/images/planet-impact.png)
 
-Watch the same encounter with [Bounce](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/download/v29.3/Glow.Squids.Bounce.mp4) or [Explode](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/download/v29.3/Glow.Squids.Explode.mp4). The planets meet about nine seconds into each clip.
+Watch the same encounter with [Bounce](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/download/v30.1/Glow.Squids.Bounce.mp4) or [Explode](https://github.com/The-Blue-Goose/Flying-Squid-Screensaver---Minecraft-Plus/releases/download/v30.1/Glow.Squids.Explode.mp4). The planets meet about nine seconds into each clip.
 
 Choose **Environment → Planets** to open the planet controls. Switch between
 **Squids** and **Planets** to adjust either group while the preview runs.
@@ -158,10 +165,13 @@ the other environments, so the default black background stays available.
 - **Drift together** moves all worlds slowly to the left. At 100% speed on a
   16∶9 screen, it takes about three minutes to travel one screen width.
 - With **Random directions**, choose **Pass through**, **Bounce**, or **Explode**
-  under **On collision**. Bounce deflects smaller worlds more strongly. Explode
-  sends a wave of orange heat through both planets, then the fragments spin away
-  and fade. Only the bodies collide. Rings can pass through other planets.
-  Click **Preview impact** to see an explosion immediately in the Options sheet.
+  under **On collision**. The planets compress along the line of impact in Bounce
+  mode. Smaller worlds deflect more strongly. Rings can pass through other planets.
+  Click **Preview impact** to see either collision in the Options sheet.
+- **Explosion speed** appears when you choose **Explode**. Adjust it from 25%
+  to 150% to control the heat wave, breakup, and fade together. The default of
+  60% gives the fragments about six seconds to disperse. You can change the
+  speed during the preview without restarting the effect or changing planet drift.
 - **Planet frequency** sets roughly 1 to 8 arrivals per five minutes, with a
   default of 3. Intervals vary. The saver limits the field to 12 worlds and
   can bring the next arrival forward when the sky empties. Pausing drift
@@ -197,7 +207,7 @@ The build script produces:
 
 ### Verification and upgrades
 
-Version 30.0 retains the previous swim timing and sprite frames. If you enabled
+Version 30.1 preserves your saved settings, swim timing, and sprite frames. If you enabled
 collisions in v29.2, the upgrade keeps **Bounce** selected. The previous planet
 count supplies the initial frequency and the previous size becomes the average size.
 The shorter Options window keeps the preview visible while editing. Count and
